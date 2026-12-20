@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BriefReady — SH1 Design Specimen</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 16px 20px 36px; }
+    .panel-source { position: sticky; top: 16px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .exhibit-rule { width: 42px; height: 3px; background: var(--ink); margin-top: 6px; }
+    .sub { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .mobile-tabs { display: none; margin-top: 10px; }
+    .mobile-tabs button {
+      flex: 1; border: 0; border-bottom: 2px solid var(--line); background: transparent;
+      color: var(--muted); font: inherit; font-weight: 700; padding: 8px; cursor: pointer;
+    }
+    .mobile-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent-strong); }
+    .grid { display: grid; grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.2fr); gap: 14px; margin-top: 12px; align-items: start; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+    .source {
+      white-space: pre-wrap; background: var(--soft); border: 1px solid var(--line);
+      border-radius: var(--radius-sm); padding: 12px 14px; font-family: var(--serif); font-size: 15.5px; line-height: 1.6;
+    }
+    .source-heading { margin: 0 0 10px; }
+    .pulse-note {
+      display: none; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-sm);
+      background: var(--missing-surface); color: var(--missing-text); border: 1px solid var(--missing-border); font-weight: 700;
+    }
+    .pulse-note.show { display: block; }
+    .card {
+      border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px;
+      margin: 0 0 8px; background: var(--panel); cursor: pointer;
+    }
+    .card.active { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+    .card.peek { outline: 1px dashed var(--accent-strong); outline-offset: 1px; }
+    .card.pulse { animation: pulse-missing 0.9s ease; }
+    @keyframes pulse-missing {
+      0%, 100% { box-shadow: none; }
+      40% { box-shadow: 0 0 0 3px var(--missing-border); }
+    }
+    .card-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+    .field { font-weight: 700; }
+    .value { margin: 6px 0 0; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+    .copy-block { margin-top: 12px; }
+    textarea.copy-src {
+      width: 100%; min-height: 88px; margin-top: 6px; padding: 8px 10px;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+      background: var(--soft); color: var(--ink); font-family: var(--sans); font-size: 13.5px;
+    }
+    .states { display: grid; gap: 8px; margin-top: 10px; }
+    .state { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--soft); }
+    .state strong { display: block; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .pass { font-weight: 700; }
+    .note { color: var(--muted); font-size: 13.5px; }
+    h2 { font-size: 16px; margin: 18px 0 6px; }
+    @media (max-width: 860px) {
+      .mobile-tabs { display: flex; }
+      .grid { grid-template-columns: 1fr; }
+      .workspace[data-tab="source"] .panel-audit { display: none; }
+      .workspace[data-tab="audit"] .panel-source { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card.pulse { animation: none; outline: 2px solid var(--missing-border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>BriefReady</h1>
+        <div class="exhibit-rule" aria-hidden="true"></div>
+        <p class="sub">SH1 specimen · Color Hunt paper / ink / teal / amber · six-item status read, both-way highlights, locked copy</p>
+      </div>
+      <div class="toolbar">
+        <button type="button" class="btn" id="themeBtn" aria-pressed="false">Dark mode</button>
+      </div>
+    </header>
+
+    <div class="legend" aria-label="Status legend">
+      <span class="badge confirmed"><span class="icon" aria-hidden="true">✓</span> Confirmed</span>
+      <span class="badge unclear"><span class="icon" aria-hidden="true">⚠</span> Unclear</span>
+      <span class="badge missing"><span class="icon" aria-hidden="true">?</span> Missing</span>
+      <span class="badge unverified"><span class="icon" aria-hidden="true">?</span> Unverified</span>
+      <span class="edited-tag">Edited by user</span>
+    </div>
+
+    <div class="mobile-tabs" role="tablist" aria-label="Review panes">
+      <button type="button" role="tab" data-tab="source" aria-selected="false">Original</button>
+      <button type="button" role="tab" data-tab="audit" aria-selected="true">Brief &amp; Audit</button>
+    </div>
+
+    <div class="grid workspace" id="workspace" data-tab="audit">
+      <section class="panel panel-source" aria-labelledby="sourceHeading">
+        <p class="section-label source-heading" id="sourceHeading">Original request</p>
+        <div class="source" id="sourceText">Hi, please build a <mark class="mark vague" data-id="u1" tabindex="0" role="button" aria-label="Design style: modern (Unclear) — activate to focus item">modern</mark> website <mark class="mark vague" data-id="u2" tabindex="0" role="button" aria-label="Timeline wording: quickly (Unclear) — activate to focus item">quickly</mark>. Just a simple <mark class="mark confirmed" data-id="c1" tabindex="0" role="button" aria-label="Pages: 5-page site (Confirmed) — activate to focus item">5-page site</mark> with a <mark class="mark confirmed" data-id="c2" data-occ="1" tabindex="0" role="button" aria-label="Feature: contact form (Confirmed) — first occurrence">contact form</mark>. Please include the <mark class="mark confirmed" data-id="c2" data-occ="2" tabindex="0" role="button" aria-label="Feature: contact form (Confirmed) — second occurrence">contact form</mark> on every page.</div>
+        <p class="pulse-note" id="pulseNote" role="status">To be confirmed</p>
+        <p class="note" style="margin-top:10px">Solid underline = quote found · dashed underline = vague wording · contact form appears twice</p>
+      </section>
+
+      <section class="panel panel-audit" aria-labelledby="auditHeading">
+        <p class="section-label" id="auditHeading">Audit</p>
+
+        <h2 class="group-header" id="gConfirmed">Confirmed <span class="count">(2)</span></h2>
+        <article class="card" data-id="c1" tabindex="0">
+          <div class="card-top"><span class="field">Pages</span><span class="badge confirmed"><span class="icon" aria-hidden="true">✓</span> Confirmed</span></div>
+          <p class="value">5-page site</p>
+          <p class="quote-exhibit"><span class="who">Quote found in request</span>“5-page site”</p>
+        </article>
+        <article class="card" data-id="c2" tabindex="0">
+          <div class="card-top"><span class="field">Feature</span><span class="badge confirmed"><span class="icon" aria-hidden="true">✓</span> Confirmed</span></div>
+          <p class="value">contact form</p>
+          <p class="quote-exhibit"><span class="who">Quote found in request</span>“contact form”</p>
+        </article>
+
+        <h2 class="group-header" id="gUnclear">Unclear <span class="count">(2)</span></h2>
+        <article class="card" data-id="u1" tabindex="0">
+          <div class="card-top"><span class="field">Design style</span><span class="badge unclear"><span class="icon" aria-hidden="true">⚠</span> Unclear</span></div>
+          <p class="value">modern</p>
+          <p class="quote-exhibit vague"><span class="who">Quote found in request</span>“modern”</p>
+        </article>
+        <article class="card" data-id="u2" tabindex="0">
+          <div class="card-top"><span class="field">Timeline wording</span><span class="badge unclear"><span class="icon" aria-hidden="true">⚠</span> Unclear</span></div>
+          <p class="value">quickly</p>
+          <p class="quote-exhibit vague"><span class="who">Quote found in request</span>“quickly”</p>
+        </article>
+
+        <h2 class="group-header" id="gMissing">Missing — To be confirmed <span class="count">(2)</span></h2>
+        <article class="card missing-card" data-id="m1" tabindex="0">
+          <div class="card-top"><span class="field">Deadline</span><span class="badge missing"><span class="icon" aria-hidden="true">?</span> Missing</span></div>
+          <p class="value">To be confirmed</p>
+        </article>
+        <article class="card missing-card" data-id="m2" tabindex="0">
+          <div class="card-top"><span class="field">Budget <span class="edited-tag">Edited by user</span></span><span class="badge missing"><span class="icon" aria-hidden="true">?</span> Missing</span></div>
+          <p class="value">To be confirmed</p>
+        </article>
+      </section>
+    </div>
+
+    <h2>Locked copy</h2>
+    <div class="panel">
+      <div class="toolbar">
+        <button type="button" class="btn primary" id="copyQuestions">Copy for WhatsApp/Email</button>
+        <button type="button" class="btn" id="copyBrief">Copy Brief</button>
+        <span class="note" id="copyStatus" aria-live="polite"></span>
+      </div>
+      <div class="copy-block">
+        <label for="questionsOut">WhatsApp / Email questions</label>
+        <textarea class="copy-src" id="questionsOut" readonly></textarea>
+      </div>
+      <div class="copy-block">
+        <label for="briefOut">Copy Brief</label>
+        <textarea class="copy-src" id="briefOut" readonly></textarea>
+      </div>
+    </div>
+
+    <h2>Empty / error copy</h2>
+    <div class="panel states">
+      <div class="state"><strong>Too short</strong>Please paste a little more detail (at least a sentence or two) — then analyze.</div>
+      <div class="state"><strong>Too long</strong>That message is too long. Please trim it and try again.</div>
+      <div class="state"><strong>Retry</strong>We couldn't analyze that just now. Your message is still here — retry when you are ready.</div>
+      <div class="state"><strong>No open questions</strong>No open questions — ready to confirm scope.</div>
+    </div>
+
+    <h2>Live contrast — badge text on badge surface</h2>
+    <div class="panel">
+      <table>
+        <thead><tr><th>Pair</th><th>Ratio</th><th>WCAG AA</th></tr></thead>
+        <tbody id="contrastBody"></tbody>
+      </table>
+      <p class="note">Computed from live CSS tokens after each theme change. AA normal text ≥ 4.5:1.</p>
+    </div>
+  </div>
+
+  <script>
+    const ORIGINAL = "Hi, please build a modern website quickly. Just a simple 5-page site with a contact form. Please include the contact form on every page.";
+    const QUESTIONS = "Hi! Quick questions before we start:\n1. What exact deadline should we plan for?\n2. What budget range should this stay within?\n3. What should “modern” look like for this site?\n4. What does “quickly” mean as a date?";
+    const BRIEF = [
+      "Project brief — Draft. Requires client review.",
+      "",
+      "Original request:",
+      ORIGINAL,
+      "",
+      "Confirmed:",
+      "• Pages: 5-page site — “5-page site”",
+      "• Feature: contact form — “contact form”",
+      "",
+      "Unclear:",
+      "• Design style: modern — “modern”",
+      "• Timeline wording: quickly — “quickly”",
+      "",
+      "To be confirmed:",
+      "• Deadline: To be confirmed",
+      "• Budget: To be confirmed [Edited by user]",
+      "",
+      "Deliverables checklist:",
+      "- [ ] 5-page site",
+      "- [ ] contact form"
+    ].join("\n");
+
+    document.getElementById("questionsOut").value = QUESTIONS;
+    document.getElementById("briefOut").value = BRIEF;
+
+    const root = document.documentElement;
+    const themeBtn = document.getElementById("themeBtn");
+    const workspace = document.getElementById("workspace");
+    const pulseNote = document.getElementById("pulseNote");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    function isMobile() { return window.matchMedia("(max-width: 860px)").matches; }
+    function scrollBehavior() { return reduceMotion.matches ? "auto" : "smooth"; }
+
+    function setTab(tab) {
+      workspace.dataset.tab = tab;
+      document.querySelectorAll(".mobile-tabs [data-tab]").forEach((btn) => {
+        btn.setAttribute("aria-selected", btn.dataset.tab === tab ? "true" : "false");
+      });
+    }
+
+    document.querySelectorAll(".mobile-tabs [data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => setTab(btn.dataset.tab));
+    });
+
+    themeBtn.addEventListener("click", () => {
+      const dark = root.dataset.theme !== "dark";
+      root.dataset.theme = dark ? "dark" : "light";
+      themeBtn.setAttribute("aria-pressed", dark ? "true" : "false");
+      themeBtn.textContent = dark ? "Light mode" : "Dark mode";
+      computeContrast();
+    });
+
+    function clearVisual() {
+      document.querySelectorAll(".mark, .card").forEach((el) => el.classList.remove("active", "peek", "pulse"));
+      pulseNote.classList.remove("show");
+    }
+
+    function activate(id, source) {
+      clearVisual();
+      const marks = [...document.querySelectorAll('.mark[data-id="' + id + '"]')];
+      const card = document.querySelector('.card[data-id="' + id + '"]');
+      if (!marks.length) {
+        if (card) {
+          card.classList.add("active", "pulse");
+          pulseNote.classList.add("show");
+          if (isMobile()) setTab("audit");
+          card.focus({ preventScroll: true });
+        }
+        return;
+      }
+      // Duplicates: all occurrences stay highlighted (base mark style);
+      // only the first becomes active (03-highlight-interaction.md).
+      marks[0].classList.add("active");
+      if (card) card.classList.add("active");
+      const first = marks[0];
+      if (source === "card") {
+        if (isMobile()) setTab("source");
+        first.scrollIntoView({ block: "center", behavior: scrollBehavior() });
+        first.focus({ preventScroll: true });
+      } else {
+        if (isMobile()) setTab("audit");
+        if (card) {
+          card.scrollIntoView({ block: "center", behavior: scrollBehavior() });
+          card.focus({ preventScroll: true });
+        }
+      }
+    }
+
+    function peek(id, on) {
+      document.querySelectorAll('.mark[data-id="' + id + '"]').forEach((mark) => mark.classList.toggle("peek", on));
+      const card = document.querySelector('.card[data-id="' + id + '"]');
+      if (card) card.classList.toggle("peek", on);
+    }
+
+    function bindActivate(el, source) {
+      el.addEventListener("click", () => activate(el.dataset.id, source));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate(el.dataset.id, source);
+        }
+      });
+    }
+
+    document.querySelectorAll(".mark").forEach((mark) => {
+      bindActivate(mark, "mark");
+      mark.addEventListener("mouseenter", () => peek(mark.dataset.id, true));
+      mark.addEventListener("mouseleave", () => peek(mark.dataset.id, false));
+      mark.addEventListener("focus", () => peek(mark.dataset.id, true));
+      mark.addEventListener("blur", () => peek(mark.dataset.id, false));
+    });
+    document.querySelectorAll(".card").forEach((card) => {
+      bindActivate(card, "card");
+      card.addEventListener("mouseenter", () => peek(card.dataset.id, true));
+      card.addEventListener("mouseleave", () => peek(card.dataset.id, false));
+      card.addEventListener("focus", () => peek(card.dataset.id, true));
+      card.addEventListener("blur", () => peek(card.dataset.id, false));
+    });
+
+    async function copyFrom(id, btn) {
+      const text = document.getElementById(id).value;
+      try { await navigator.clipboard.writeText(text); }
+      catch (err) {
+        const area = document.getElementById(id);
+        area.focus(); area.select(); document.execCommand("copy");
+      }
+      const status = document.getElementById("copyStatus");
+      status.textContent = "Copied";
+      const old = btn.textContent;
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = old; status.textContent = ""; }, 1600);
+    }
+    document.getElementById("copyQuestions").addEventListener("click", (e) => copyFrom("questionsOut", e.currentTarget));
+    document.getElementById("copyBrief").addEventListener("click", (e) => copyFrom("briefOut", e.currentTarget));
+
+    function parseColor(cssColor) {
+      const el = document.createElement("div");
+      el.style.color = cssColor;
+      document.body.appendChild(el);
+      const computed = getComputedStyle(el).color;
+      document.body.removeChild(el);
+      const m = computed.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
+    }
+    function relLum([r, g, b]) {
+      const cv = [r, g, b].map((c) => {
+        c = c / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * cv[0] + 0.7152 * cv[1] + 0.0722 * cv[2];
+    }
+    function contrast(fg, bg) {
+      const L1 = relLum(fg), L2 = relLum(bg);
+      const lighter = Math.max(L1, L2), darker = Math.min(L1, L2);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+    function computeContrast() {
+      const styles = getComputedStyle(root);
+      const pairs = [
+        ["Confirmed", "--confirmed-text", "--confirmed-surface"],
+        ["Unclear", "--unclear-text", "--unclear-surface"],
+        ["Missing", "--missing-text", "--missing-surface"],
+        ["Body ink on panel", "--ink", "--panel"]
+      ];
+      const body = document.getElementById("contrastBody");
+      body.innerHTML = "";
+      pairs.forEach(([name, fg, bg]) => {
+        const ratio = contrast(parseColor(styles.getPropertyValue(fg).trim()), parseColor(styles.getPropertyValue(bg).trim()));
+        const pass = ratio >= 4.5;
+        const tr = document.createElement("tr");
+        tr.innerHTML = "<td>" + name + "</td><td>" + ratio.toFixed(2) + " : 1</td><td class='pass'>" + (pass ? "Pass" : "Fail") + "</td>";
+        body.appendChild(tr);
+      });
+    }
+    computeContrast();
+    setTab("audit");
+  </script>
+</body>
+</html>
