@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StatusBadge + Quote Highlight Demo · SH1</title>
+  <style>
+    /* ============================================================
+       DESIGN TOKENS (Light / Dark)
+       ============================================================ */
+    :root {
+      /* Surface — Navy/Emerald/Terracotta system (shikhar/tokens.css) */
+      --bg:            #EAF0F6;
+      --bg-subtle:     #DCE6EF;
+      --bg-elevated:   #FBFCFD;
+      --border:        #C8D6E4;
+      --border-strong: #9DB8D2;
+
+      /* Text */
+      --text:          #1E3A5F;
+      --text-secondary:#4E657F;
+      --text-muted:    #5C7186;
+
+      /* Badge – Confirmed (emerald) */
+      --badge-success-bg:     #1B6B50;
+      --badge-success-text:   #FFFFFF;
+      --badge-success-border: #1B6B50;
+
+      /* Badge – Unclear (gold fill, terracotta border) */
+      --badge-warning-bg:     #E8B84B;
+      --badge-warning-text:   #1E3A5F;
+      --badge-warning-border: #C85A32;
+
+      /* Badge – Neutral / Missing (pale navy) */
+      --badge-neutral-bg:     #DCE6EF;
+      --badge-neutral-text:   #1E3A5F;
+      --badge-neutral-border: #9DB8D2;
+
+      /* Highlight */
+      --highlight-bg:         #D3E8DC;
+      --highlight-border:     #1B6B50;
+      --highlight-vague-bg:   #F7EBC3;
+      --highlight-vague-border:#C85A32;
+      --highlight-active-bg:  #B9D6C2;
+      --highlight-pulse:      #1B6B50;
+
+      /* Focus */
+      --focus-ring:           #1E3A5F;
+
+      /* Typography */
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --radius: 6px;
+      --radius-sm: 4px;
+    }
+
+    [data-theme="dark"] {
+      --bg:            #1E3A5F;
+      --bg-subtle:     #2F537E;
+      --bg-elevated:   #27476E;
+      --border:        #3A5A80;
+      --border-strong: #52799E;
+
+      --text:          #F2F6FA;
+      --text-secondary:#B9CCE0;
+      --text-muted:    #9FB6CC;
+
+      --badge-success-bg:     #1B6B50;
+      --badge-success-text:   #F5F8FA;
+      --badge-success-border: #3FA97C;
+
+      --badge-warning-bg:     #E8B84B;
+      --badge-warning-text:   #1E3A5F;
+      --badge-warning-border: #C85A32;
+
+      --badge-neutral-bg:     #162C47;
+      --badge-neutral-text:   #B9CCE0;
+      --badge-neutral-border: #52799E;
+
+      --highlight-bg:         #2A6B5E;
+      --highlight-border:     #3FA97C;
+      --highlight-vague-bg:   #6B5320;
+      --highlight-vague-border:#C85A32;
+      --highlight-active-bg:  #35785F;
+      --highlight-pulse:      #E8B84B;
+
+      --focus-ring:           #E8B84B;
+    }
+
+    /* ============================================================
+       BASE
+       ============================================================ */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.25rem;
+    }
+
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+      margin-bottom: 2rem;
+    }
+
+    h2 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin: 2.5rem 0 1rem;
+      padding-bottom: 0.4rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h3 {
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      margin-bottom: 0.75rem;
+    }
+
+    /* ============================================================
+       THEME TOGGLE
+       ============================================================ */
+    .theme-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .theme-toggle {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .theme-toggle button {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 0.35rem 0.85rem;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .theme-toggle button[aria-pressed="true"] {
+      background: var(--bg-elevated);
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    }
+
+    .theme-toggle button:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    /* ============================================================
+       STATUS BADGE
+       ============================================================ */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      line-height: 1.3;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .badge::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    .badge--success {
+      background: var(--badge-success-bg);
+      color: var(--badge-success-text);
+      border-color: color-mix(in srgb, var(--badge-success-border) 25%, transparent);
+    }
+
+    .badge--warning {
+      background: var(--badge-warning-bg);
+      color: var(--badge-warning-text);
+      border-color: color-mix(in srgb, var(--badge-warning-border) 25%, transparent);
+    }
+
+    .badge--neutral {
+      background: var(--badge-neutral-bg);
+      color: var(--badge-neutral-text);
+      border-color: color-mix(in srgb, var(--badge-neutral-border) 25%, transparent);
+    }
+
+    /* Badge showcase */
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .badge-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .badge-card .label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    /* ============================================================
+       CONTRAST TABLE
+       ============================================================ */
+    .contrast-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      margin-top: 0.5rem;
+    }
+
+    .contrast-table th,
+    .contrast-table td {
+      padding: 0.55rem 0.75rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .contrast-table th {
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .contrast-table td:nth-child(3),
+    .contrast-table td:nth-child(4) {
+      font-variant-numeric: tabular-nums;
+      font-family: ui-monospace, monospace;
+    }
+
+    .pass {
+      color: #16a34a;
+      font-weight: 600;
+    }
+
+    .fail {
+      color: #dc2626;
+      font-weight: 600;
+    }
+
+    [data-theme="dark"] .pass { color: #4ade80; }
+    [data-theme="dark"] .fail { color: #f87171; }
+
+    /* ============================================================
+       QUOTE HIGHLIGHT PROTOTYPE
+       ============================================================ */
+    .quote-demo {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      margin-top: 0.5rem;
+    }
+
+    .quote-source {
+      font-size: 0.95rem;
+      line-height: 1.7;
+      margin-bottom: 1.25rem;
+      user-select: text;
+    }
+
+    .quote-source mark {
+      background: var(--highlight-bg);
+      color: inherit;
+      border-bottom: 2px solid var(--highlight-border);
+      padding: 0.05em 0.15em;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+
+    /* Confirmed quote: solid emerald underline + pale wash.
+       Unclear/vague phrase: dashed terracotta underline + gold wash. */
+    .quote-source mark.mark--vague {
+      background: var(--highlight-vague-bg);
+      border-bottom: 2px dashed var(--highlight-vague-border);
+    }
+
+    .quote-source mark:hover,
+    .quote-source mark:focus-visible {
+      background: var(--highlight-active-bg);
+      outline: none;
+    }
+
+    .quote-source mark[data-active="true"] {
+      background: var(--highlight-active-bg);
+      box-shadow: 0 0 0 2px var(--highlight-pulse);
+    }
+
+    /* Reduced motion: no pulse animation */
+    @media (prefers-reduced-motion: reduce) {
+      .quote-source mark[data-active="true"] {
+        box-shadow: 0 0 0 2px var(--highlight-border);
+      }
+    }
+
+    .quote-targets {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .quote-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem 1rem;
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      position: relative;
+    }
+
+    .quote-card:hover,
+    .quote-card:focus-visible {
+      border-color: var(--highlight-border);
+      outline: none;
+    }
+
+    .quote-card[data-active="true"] {
+      border-color: var(--highlight-border);
+      background: var(--highlight-bg);
+    }
+
+    .quote-card .ref {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    /* ============================================================
+       INSTRUCTIONS / NOTES
+       ============================================================ */
+    .note {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      background: var(--bg-subtle);
+      border-left: 3px solid var(--border-strong);
+      padding: 0.6rem 0.9rem;
+      margin-top: 1rem;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    }
+
+    .note code {
+      font-family: ui-monospace, monospace;
+      font-size: 0.78rem;
+      background: var(--bg);
+      padding: 0.1em 0.35em;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+    }
+
+    /* ============================================================
+       UTILITY
+       ============================================================ */
+    .swatch {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      vertical-align: middle;
+      margin-right: 0.35rem;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>StatusBadge + Quote Highlight</h1>
+    <p class="subtitle">Interactive demo · SH1a–c · Light / Dark · WCAG AA contrast</p>
+
+    <!-- Theme toggle -->
+    <div class="theme-bar">
+      <span style="font-size:0.85rem;color:var(--text-secondary)">Theme</span>
+      <div class="theme-toggle" role="group" aria-label="Color theme">
+        <button type="button" data-theme-btn="light" aria-pressed="true">Light</button>
+        <button type="button" data-theme-btn="dark"  aria-pressed="false">Dark</button>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         1. STATUS BADGES
+         ============================================================ -->
+    <h2>1. StatusBadge — three states</h2>
+
+    <div class="badge-row">
+      <div class="badge-card">
+        <div class="label">Confirmed / quote found in request</div>
+        <span class="badge badge--success">Confirmed</span>
+      </div>
+      <div class="badge-card">
+        <div class="label">Unclear / vague wording</div>
+        <span class="badge badge--warning">Unclear</span>
+      </div>
+      <div class="badge-card">
+        <div class="label">Missing / not stated</div>
+        <span class="badge badge--neutral">Missing</span>
+      </div>
+    </div>
+
+    <h3>Live contrast ratios (text on badge background)</h3>
+    <table class="contrast-table" id="contrast-table">
+      <thead>
+        <tr>
+          <th>Badge</th>
+          <th>Sample</th>
+          <th>Ratio</th>
+          <th>WCAG AA</th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- Filled by JS -->
+      </tbody>
+    </table>
+
+    <p class="note">
+      Ratios are computed from the live CSS custom properties.
+      AA normal text requires ≥ 4.5 : 1. All three pairs are designed to pass in both themes.
+    </p>
+
+    <!-- ============================================================
+         2. TWO-WAY QUOTE HIGHLIGHT
+         ============================================================ -->
+    <h2>2. Two-way quote highlighting</h2>
+    <p style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:0.75rem">
+      Click a highlighted span in the source text → the matching card lights up.
+      Click a card → the corresponding span in the source lights up.
+    </p>
+
+    <div class="quote-demo">
+      <div class="quote-source" id="source">
+        Hi, please build a <mark class="mark--vague" data-id="q3" tabindex="0" role="button" aria-label="Highlight vague phrase: modern">modern</mark> website
+        <mark class="mark--vague" data-id="q4" tabindex="0" role="button" aria-label="Highlight vague phrase: quickly">quickly</mark>.
+        Just a simple <mark data-id="q1" tabindex="0" role="button" aria-label="Highlight quote 1: 5-page site">5-page site</mark>
+        with a <mark data-id="q2" tabindex="0" role="button" aria-label="Highlight quote 2: contact form">contact form</mark>.
+        We need it <mark class="mark--vague" data-id="q5" tabindex="0" role="button" aria-label="Highlight vague phrase: ASAP">ASAP</mark>.
+      </div>
+
+      <div class="quote-targets" id="targets">
+        <div class="quote-card" data-id="q1" tabindex="0" role="button">
+          <div class="ref">Confirmed · Pages</div>
+          5-page site
+        </div>
+        <div class="quote-card" data-id="q2" tabindex="0" role="button">
+          <div class="ref">Confirmed · Feature</div>
+          contact form
+        </div>
+        <div class="quote-card" data-id="q3" tabindex="0" role="button">
+          <div class="ref">Unclear · Design style</div>
+          modern — what does this mean specifically?
+        </div>
+        <div class="quote-card" data-id="q4" tabindex="0" role="button">
+          <div class="ref">Unclear · Timeline wording</div>
+          quickly — vague deadline
+        </div>
+        <div class="quote-card" data-id="q5" tabindex="0" role="button">
+          <div class="ref">Unclear · Timeline wording</div>
+          ASAP — exact date needed
+        </div>
+      </div>
+    </div>
+
+    <p class="note">
+      Interaction notes for the real component:<br>
+      • Active state uses a stronger fill + 2 px ring (pulse only when <code>prefers-reduced-motion: no-preference</code>).<br>
+      • Both directions are keyboard accessible (Tab + Enter/Space).<br>
+      • Overlapping quotes are out of scope for this prototype — flag for the interaction spec if needed.
+    </p>
+  </div>
+
+  <script>
+    /* ============================================================
+       Theme switcher
+       ============================================================ */
+    const root = document.documentElement;
+    const themeBtns = document.querySelectorAll("[data-theme-btn]");
+
+    function setTheme(theme) {
+      root.setAttribute("data-theme", theme === "dark" ? "dark" : "");
+      themeBtns.forEach(btn => {
+        btn.setAttribute("aria-pressed", btn.dataset.themeBtn === theme ? "true" : "false");
+      });
+      computeContrast(); // refresh table after theme change
+    }
+
+    themeBtns.forEach(btn => {
+      btn.addEventListener("click", () => setTheme(btn.dataset.themeBtn));
+    });
+
+    /* ============================================================
+       Contrast calculation
+       ============================================================ */
+    function parseColor(cssColor) {
+      // Create a temporary element to resolve any color format
+      const el = document.createElement("div");
+      el.style.color = cssColor;
+      document.body.appendChild(el);
+      const computed = getComputedStyle(el).color; // rgb(r, g, b)
+      document.body.removeChild(el);
+      const m = computed.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!m) return [0, 0, 0];
+      return [+m[1], +m[2], +m[3]];
+    }
+
+    function relativeLuminance([r, g, b]) {
+      const [rs, gs, bs] = [r, g, b].map(c => {
+        c = c / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+    }
+
+    function contrastRatio(fg, bg) {
+      const L1 = relativeLuminance(fg);
+      const L2 = relativeLuminance(bg);
+      const lighter = Math.max(L1, L2);
+      const darker  = Math.min(L1, L2);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    function computeContrast() {
+      const styles = getComputedStyle(root);
+      const pairs = [
+        {
+          name: "Success",
+          sample: '<span class="badge badge--success">Confirmed</span>',
+          fg: styles.getPropertyValue("--badge-success-text").trim(),
+          bg: styles.getPropertyValue("--badge-success-bg").trim(),
+        },
+        {
+          name: "Warning",
+          sample: '<span class="badge badge--warning">Unclear</span>',
+          fg: styles.getPropertyValue("--badge-warning-text").trim(),
+          bg: styles.getPropertyValue("--badge-warning-bg").trim(),
+        },
+        {
+          name: "Neutral",
+          sample: '<span class="badge badge--neutral">Missing</span>',
+          fg: styles.getPropertyValue("--badge-neutral-text").trim(),
+          bg: styles.getPropertyValue("--badge-neutral-bg").trim(),
+        },
+      ];
+
+      const tbody = document.querySelector("#contrast-table tbody");
+      tbody.innerHTML = "";
+
+      pairs.forEach(p => {
+        const ratio = contrastRatio(parseColor(p.fg), parseColor(p.bg));
+        const pass  = ratio >= 4.5;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${p.name}</td>
+          <td>${p.sample}</td>
+          <td>${ratio.toFixed(2)} : 1</td>
+          <td class="${pass ? "pass" : "fail"}">${pass ? "Pass" : "Fail"}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ============================================================
+       Two-way highlight linking
+       ============================================================ */
+    const marks  = document.querySelectorAll("#source mark");
+    const cards  = document.querySelectorAll("#targets .quote-card");
+
+    function clearActive() {
+      marks.forEach(m => m.dataset.active = "false");
+      cards.forEach(c => c.dataset.active = "false");
+    }
+
+    function activate(id) {
+      clearActive();
+      document.querySelectorAll(`[data-id="${id}"]`).forEach(el => {
+        el.dataset.active = "true";
+      });
+    }
+
+    marks.forEach(mark => {
+      mark.addEventListener("click", () => activate(mark.dataset.id));
+      mark.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate(mark.dataset.id);
+        }
+      });
+    });
+
+    cards.forEach(card => {
+      card.addEventListener("click", () => activate(card.dataset.id));
+      card.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate(card.dataset.id);
+        }
+      });
+    });
+
+    // Initial contrast calculation
+    computeContrast();
+  </script>
+</body>
+</html>

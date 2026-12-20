@@ -1,0 +1,54 @@
+/* BriefReady — Shikhar's design tokens + core components (Paper & Signal)
+   Paste into the Next.js app (globals.css). Toggle theme with data-theme="dark" on <html>.
+   Specs: shikhar/01-design-tokens.md · 02-status-badge-system.md · 03-highlight-interaction.md */
+:root{
+  --bg:#EAF0F6; --panel:#FBFCFD; --soft:#DCE6EF;
+  --ink:#1E3A5F; --muted:#4E657F; --faint:#8A9BAE; --line:#C8D6E4;
+  --primary:#1E3A5F; --primary-soft:#F6E3D8; --on-primary:#F5F8FA; --accent-strong:#1E3A5F;
+  --confirmed-text:#FFFFFF; --confirmed-bg:#1B6B50; --confirmed-line:#1B6B50; --confirmed-mark-bg:#D3E8DC;
+  --unclear-text:#1E3A5F;   --unclear-bg:#E8B84B;   --unclear-line:#C85A32;   --unclear-mark-bg:#F7EBC3;
+  --missing-text:#1E3A5F;   --missing-bg:#DCE6EF;   --missing-line:#9DB8D2;
+  --danger:#A33B2E;
+  --serif:Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+[data-theme="dark"]{
+  --bg:#1E3A5F; --panel:#27476E; --soft:#2F537E;
+  --ink:#F2F6FA; --muted:#B9CCE0; --faint:#7E97B0; --line:#3A5A80;
+  --primary:#E8B84B; --primary-soft:#453A16; --on-primary:#1E3A5F; --accent-strong:#E8B84B;
+  --confirmed-text:#F5F8FA; --confirmed-bg:#1B6B50; --confirmed-line:#3FA97C; --confirmed-mark-bg:#2A6B5E;
+  --unclear-text:#1E3A5F;   --unclear-bg:#E8B84B;   --unclear-line:#C85A32;   --unclear-mark-bg:#6B5320;
+  --missing-text:#B9CCE0;   --missing-bg:#162C47;   --missing-line:#52799E;
+  --danger:#FFB4A2;
+}
+:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
+
+/* badges — colour + icon + text, always */
+.badge{display:inline-flex;gap:5px;align-items:center;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;font-family:var(--sans)}
+.badge.confirmed{color:var(--confirmed-text);background:var(--confirmed-bg)}
+.badge.unclear{color:var(--unclear-text);background:var(--unclear-bg)}
+.badge.missing,.badge.unverified{color:var(--missing-text);background:var(--missing-bg)}
+.edited-tag{display:inline-block;font-size:11.5px;font-weight:700;color:var(--accent-strong);background:var(--primary-soft);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+
+/* Evidence Lens marks (buttons inside source text) */
+.mark{font:inherit;color:inherit;background:transparent;border:none;padding:0 1px;cursor:pointer;border-radius:4px}
+.mark.confirmed{background:var(--confirmed-mark-bg);border-bottom:2px solid var(--confirmed-line)}
+.mark.vague{background:var(--unclear-mark-bg);border-bottom:2px dashed var(--unclear-line)}
+.mark.active{outline:2px solid var(--accent-strong);outline-offset:1px}
+
+/* quote exhibit block on item cards */
+.quote-exhibit{font-family:var(--serif);font-style:italic;font-size:14.5px;color:var(--muted);border-left:3px solid var(--confirmed-line);padding-left:10px;margin:6px 0}
+.quote-exhibit.vague{border-left-color:var(--unclear-line)}
+.quote-exhibit.notfound{border-left-color:var(--danger);color:var(--danger);font-style:normal;font-family:var(--sans);font-size:13px}
+.quote-exhibit .who{font-family:var(--sans);font-style:normal;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:block}
+
+/* buttons */
+.btn{border:1px solid transparent;background:var(--soft);color:var(--ink);border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:600;font-size:14px;font-family:var(--sans)}
+.btn:hover{background:var(--line)}
+.btn.primary{background:var(--primary);color:var(--on-primary)}
+.btn.ghost{background:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--soft);color:var(--ink)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+
+/* section label */
+.section-label{font-size:12.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BriefReady — Shikhar's Design Specimen (Paper &amp; Signal)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+  .wrap{max-width:1120px;margin:0 auto;padding:24px 20px 40px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;gap:12px;align-items:center}
+  h1{margin:0;font-size:22px} .sub{color:var(--muted);margin:2px 0 0;font-size:14px}
+  .grid{display:grid;grid-template-columns:40% 60%;gap:20px;margin-top:20px;align-items:start}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .source{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:16px;font-family:var(--serif);font-size:16px}
+  .card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;cursor:pointer;background:var(--panel)}
+  .card.active{border-color:var(--accent-strong);outline:2px solid var(--accent-strong);outline-offset:1px}
+  .card-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .field{font-weight:700}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+  .note{color:var(--muted);font-size:13.5px}
+  /* Palette lab — default = Navy/Emerald/Terracotta (tokens.css) */
+  .pal-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+  .pal-btn{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:600;font-size:13px}
+  .pal-btn.active{background:var(--primary);color:var(--on-primary);border-color:transparent}
+  html[data-palette="cobalt"]{--bg:#E8EDFB;--panel:#FBFCFF;--soft:#D7DEF7;--ink:#1A3696;--muted:#52648C;--faint:#8B9BC4;--line:#C2CFEF;--primary:#2248C9;--on-primary:#FFFFFF;--primary-soft:#FBEAD2;--accent-strong:#2248C9;--confirmed-text:#FFFFFF;--confirmed-bg:#176B44;--confirmed-line:#176B44;--confirmed-mark-bg:#D8ECDF;--unclear-text:#2A1500;--unclear-bg:#D98200;--unclear-line:#D98200;--unclear-mark-bg:#FBEAD2;--missing-text:#2A3A5E;--missing-bg:#DDE3F2;--missing-line:#9FB0D8;--danger:#A62B38}
+  html[data-palette="cobalt"][data-theme="dark"]{--bg:#16265E;--panel:#1E3380;--soft:#2A4094;--ink:#F2F5FF;--muted:#B9C6EE;--faint:#7E93D8;--line:#334A9E;--primary:#2248C9;--on-primary:#FFFFFF;--primary-soft:#1A2B5E;--accent-strong:#8FB0FF;--confirmed-text:#FFFFFF;--confirmed-bg:#176B44;--confirmed-line:#3FA97C;--confirmed-mark-bg:#1E5C3F;--unclear-text:#2A1500;--unclear-bg:#D98200;--unclear-line:#D98200;--unclear-mark-bg:#8A5600;--missing-text:#B9C6EE;--missing-bg:#1A2B52;--missing-line:#52648C;--danger:#FF9E96}
+  html[data-palette="claret"]{--bg:#F3E7EB;--panel:#FDF9FA;--soft:#E4D3D8;--ink:#6B2137;--muted:#75535F;--faint:#B08E99;--line:#DEC3CB;--primary:#6B2137;--on-primary:#FDF9FA;--primary-soft:#F3E2B8;--accent-strong:#6B2137;--confirmed-text:#FFFFFF;--confirmed-bg:#146664;--confirmed-line:#146664;--confirmed-mark-bg:#D9EAE6;--unclear-text:#33200A;--unclear-bg:#D4882A;--unclear-line:#D4882A;--unclear-mark-bg:#F3DFB8;--missing-text:#35587F;--missing-bg:#D9E2EE;--missing-line:#8FA8C4;--danger:#A33B2E}
+  html[data-palette="claret"][data-theme="dark"]{--bg:#6B2137;--panel:#7C2A42;--soft:#8E3A54;--ink:#FBF3F0;--muted:#E3C4CC;--faint:#B98A96;--line:#8E3A54;--primary:#146664;--on-primary:#FFFFFF;--primary-soft:#4A3A26;--accent-strong:#F0BC7A;--confirmed-text:#FFFFFF;--confirmed-bg:#146664;--confirmed-line:#2A918E;--confirmed-mark-bg:#1B7A76;--unclear-text:#33200A;--unclear-bg:#D4882A;--unclear-line:#D4882A;--unclear-mark-bg:#8A5A1E;--missing-text:#EAF1F8;--missing-bg:#42689B;--missing-line:#6E92B4;--danger:#FFB4A2}
+  .specimen-label{margin:26px 0 8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div>
+        <h1>Paper &amp; Signal — Design Specimen</h1>
+        <p class="sub">Shikhar Gupta · UI/UX &amp; Interactive Features · BriefReady Round 2 — click cards and highlights</p>
+      </div>
+    </div>
+    <button id="themeBtn" class="btn" type="button">🌙 Dark</button>
+  </header>
+  <div class="pal-row" role="group" aria-label="Palette lab">
+    <span class="note" style="font-weight:700">Palette lab:</span>
+    <button type="button" class="pal-btn active" data-pal="navy">Navy · Emerald · Terracotta</button>
+    <button type="button" class="pal-btn" data-pal="cobalt">Cobalt · Forest · Coral</button>
+    <button type="button" class="pal-btn" data-pal="claret">Claret · Teal · Ochre</button>
+  </div>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="lensH">
+      <p class="section-label" id="lensH">Evidence Lens — client voice (serif)</p>
+      <p class="source" id="sourceText">Hi, please build a <button type="button" class="mark confirmed" data-id="c1">modern website</button> <button type="button" class="mark vague" data-id="u1">quickly</button>. Just a simple <button type="button" class="mark confirmed" data-id="c2">5-page site</button> with a contact form. We need it <button type="button" class="mark vague" data-id="u2">ASAP</button>.</p>
+      <p class="note">Solid underline = quote found · dashed underline = vague wording · click to activate ↔</p>
+      <p class="section-label specimen-label">Buttons</p>
+      <div class="row">
+        <button class="btn primary" type="button">Analyze Request</button>
+        <button class="btn" type="button">Copy Brief</button>
+        <button class="btn ghost" type="button">Try sample request</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="auditH">
+      <p class="section-label" id="auditH">Audit — system voice (sans)</p>
+
+      <div class="card active" data-id="c2" tabindex="0">
+        <div class="card-top"><span class="field">Pages / screens</span><span class="badge confirmed"><span aria-hidden="true">✓</span> Confirmed</span></div>
+        <p style="margin:4px 0">5 pages</p>
+        <p class="quote-exhibit"><span class="who">Quote found in request</span>“5-page site”</p>
+      </div>
+
+      <div class="card" data-id="u1" tabindex="0">
+        <div class="card-top"><span class="field">Timeline wording</span><span class="badge unclear"><span aria-hidden="true">⚠</span> Unclear</span></div>
+        <p style="margin:4px 0">quickly</p>
+        <p class="quote-exhibit vague"><span class="who">Quote found in request — vague</span>“quickly”</p>
+      </div>
+
+      <div class="card" data-id="m1" tabindex="0">
+        <div class="card-top"><span class="field">Deadline<span class="edited-tag">Edited by user</span></span><span class="badge missing"><span aria-hidden="true">?</span> Missing</span></div>
+        <p style="margin:4px 0">To be confirmed</p>
+        <p class="note">Not mentioned in request — no exhibit exists. That absence is the signal.</p>
+      </div>
+
+      <p class="section-label specimen-label">Badge row (all states, both themes via toggle)</p>
+      <div class="row">
+        <span class="badge confirmed"><span aria-hidden="true">✓</span> Confirmed</span>
+        <span class="badge unclear"><span aria-hidden="true">⚠</span> Unclear</span>
+        <span class="badge missing"><span aria-hidden="true">?</span> Missing</span>
+        <span class="badge unverified"><span aria-hidden="true">?</span> Unverified</span>
+        <span class="edited-tag">Edited by user</span>
+      </div>
+      <p class="note">Colour + icon + text — always. Try greyscale: you can still sort every state.</p>
+    </section>
+  </div>
+  <p class="note" style="margin-top:18px">Full specs: <code>01-design-tokens.md</code> · <code>02-status-badge-system.md</code> · <code>03-highlight-interaction.md</code> · <code>04-copy-templates.md</code> · <code>05-accessibility-spec.md</code> · <code>06-visual-identity-pdf.md</code> · <code>07-palette-lab.md</code></p>
+</div>
+<script>
+  document.querySelectorAll('.pal-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.pal-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      if (b.dataset.pal === 'navy') document.documentElement.removeAttribute('data-palette');
+      else document.documentElement.dataset.palette = b.dataset.pal;
+    });
+  });
+  var btn = document.getElementById('themeBtn');
+  btn.addEventListener('click', function () {
+    var dark = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    btn.textContent = dark ? '☀️ Light' : '🌙 Dark';
+  });
+  function activate(id) {
+    document.querySelectorAll('.card,.mark').forEach(function (el) { el.classList.toggle('active', el.dataset.id === id); });
+    var card = document.querySelector('.card[data-id="' + id + '"]');
+    if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  document.querySelectorAll('.card,.mark').forEach(function (el) {
+    el.addEventListener('click', function () { activate(el.dataset.id); });
+    el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(el.dataset.id); } });
+  });
+</script>
+</body>
+</html>
