@@ -2,11 +2,13 @@
  * BriefReady — Quote-Verification Engine (Rules R1–R5)
  * Owner: Mayank Kumar Chauhan (Verification & Core Logic)
  *
- * NOTE: Temporary spec-exact drop-in implementation from
- * roles/05-Mayank-Kumar-Chauhan-Verification-and-Core-Logic.md so
- * POST /api/extract never ships unverified "confirmed" items. Pure
- * functions only (no I/O, no LLM, no secrets). Safe for Mayank to
- * replace/review cleanly without changing the API route contract.
+ * Integrated composition:
+ * - Core per-item engine (`verifyItems`): Mayank's deterministic implementation
+ *   from feature/verification-engine (30-case Vitest suite in __tests__/).
+ * - Route-facing wrapper (`verify`): preserves the merged POST /api/extract
+ *   contract `ExtractionResult -> ExtractResponse`, including grounded
+ *   vagueTerms, synced missingFields, and prioritised client questions.
+ * Pure functions only (no I/O, no LLM, no secrets).
  *
  * Limitation: a matching quote proves the words exist verbatim in the
  * original text, not that the AI interpreted them correctly. Quotes are
@@ -20,13 +22,14 @@ import {
   type ExtractResponse,
   type ExtractionResult,
   type RawBriefItem,
+  type Status,
 } from "./types";
 
 /**
- * Vague / subjective lexicon v1 (confirm additions with Shikhar).
- * Matched with word boundaries, case-insensitively.
+ * Vague Lexicon v1 — subjective terms that cannot be Confirmed even when
+ * quoted verbatim ("existence != meaning").
  */
-export const VAGUE_TERMS = [
+export const VAGUE_LEXICON = [
   "modern",
   "simple",
   "fast",
@@ -41,52 +44,43 @@ export const VAGUE_TERMS = [
   "just a small",
 ] as const;
 
-const MIN_QUOTE_LENGTH = 3;
+/** Back-compat alias used by prompts/heuristic/tests on main. */
+export const VAGUE_TERMS = VAGUE_LEXICON;
 
 const MONTH_PATTERN =
-  /\b(january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b|\b(?:may\s+\d{1,2}|\d{1,2}\s+may|(?:by|in|during)\s+may|may\s+\d{4})\b/gi;
+  "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 
-const WEEKDAY_PATTERN =
-  /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
+// Standalone month names excluding "May" (common English modal verb).
+const UNAMBIGUOUS_MONTH_PATTERN =
+  "january|jan|february|feb|march|april|apr|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec";
 
-const NUMBER_PATTERN = /\d+(?:[.,]\d+)*/g;
+const VALUE_TOKEN_REGEX = new RegExp(
+  [
+    "\\b\\d{4}-\\d{2}-\\d{2}\\b",
+    "\\b\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?\\b",
+    `\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH_PATTERN})(?:,?\\s+\\d{4})?|(?:${MONTH_PATTERN})\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?)\\b`,
+    `\\b(?:${UNAMBIGUOUS_MONTH_PATTERN})\\b`,
+    "(?<![\\p{L}\\d.])(?:[$€£¥₹])?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?|\\.\\d+)(?:st|nd|rd|th|am|pm|[kmbt])?(?![\\p{L}\\d])",
+  ].join("|"),
+  "giu",
+);
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function normalizeNumberToken(raw: string): string {
-  return raw.replace(/,/g, "");
-}
+const VAGUE_TERM_REGEX = new RegExp(
+  `\\b(?:${VAGUE_LEXICON.map((term) =>
+    escapeRegex(term).replace(/\s+/g, "\\s+"),
+  ).join("|")})\\b`,
+  "i",
+);
 
-function extractNumbers(text: string): string[] {
-  const matches = normalize(text).match(NUMBER_PATTERN);
-  return matches ? matches.map(normalizeNumberToken) : [];
-}
-
-function extractMonthStems(text: string): string[] {
-  const matches = normalize(text).match(MONTH_PATTERN);
-  if (!matches) return [];
-  const stems = new Set<string>();
-  for (const raw of matches) {
-    const word = raw.match(/[a-z]+/g)?.find((w) => !["by", "in", "during"].includes(w));
-    if (word) {
-      stems.add(word.slice(0, 3));
-    }
-  }
-  return Array.from(stems);
-}
-
-function extractWeekdays(text: string): string[] {
-  const matches = normalize(text).match(WEEKDAY_PATTERN);
-  return matches ? Array.from(new Set(matches)) : [];
-}
-
-/** Finds all vague terms from VAGUE_TERMS present in `text` (word-boundary). */
+/** Finds all vague terms from the lexicon present in `text` (word-boundary). */
 export function findVagueTerms(text: string): string[] {
   const normalized = normalize(text);
   const found: string[] = [];
-  for (const term of VAGUE_TERMS) {
+  for (const term of VAGUE_LEXICON) {
     const pattern = new RegExp(`\\b${escapeRegex(normalize(term))}\\b`, "i");
     if (pattern.test(normalized)) {
       found.push(term);
@@ -95,48 +89,193 @@ export function findVagueTerms(text: string): string[] {
   return found;
 }
 
-/**
- * Checks whether a single numeric token appears as a standalone number in
- * normalized quote text (with commas ignored inside numbers so "1,000" matches
- * "1000", while "5" never matches inside "15" or "50").
- */
-function quoteContainsNumber(normalizedQuote: string, numToken: string): boolean {
+function buildUnresolvedItem(
+  item: RawBriefItem,
+  status: Extract<Status, "missing" | "unverified">,
+): BriefItem {
+  return {
+    id: item.id,
+    field: item.field,
+    value: UNRESOLVED_VALUE,
+    status,
+    sourceQuote: null,
+    numbersOrDates: [],
+  };
+}
+
+function sanitizeDeclaredTokens(tokens: readonly string[]): string[] {
+  const sanitized: string[] = [];
+  for (const token of tokens) {
+    const trimmed = token.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+    if (trimmed.length > 0) {
+      sanitized.push(trimmed);
+    }
+  }
+  return sanitized;
+}
+
+function extractDefensiveTokens(value: string): string[] {
+  const cleaned = value.replace(/[\u200B-\u200D\uFEFF]/g, "");
+  return cleaned.match(VALUE_TOKEN_REGEX) ?? [];
+}
+
+function buildFinalNumbersOrDates(
+  itemValue: string,
+  declaredTokens: readonly string[],
+): string[] {
+  const extracted = extractDefensiveTokens(itemValue);
+  const normalizedValue = normalize(itemValue);
+  const result: string[] = [];
+  const seenNormalized = new Set<string>();
+
+  for (const token of extracted) {
+    const norm = normalize(token);
+    if (norm.length > 0 && !seenNormalized.has(norm)) {
+      seenNormalized.add(norm);
+      result.push(token);
+    }
+  }
+
+  for (const token of declaredTokens) {
+    const norm = normalize(token);
+    if (
+      norm.length > 0 &&
+      !seenNormalized.has(norm) &&
+      tokenPresentInQuote(normalizedValue, token) &&
+      !result.some((existing) => tokenPresentInQuote(normalize(existing), token))
+    ) {
+      seenNormalized.add(norm);
+      result.push(token);
+    }
+  }
+
+  return result;
+}
+
+function tokenPresentInQuote(normalizedQuote: string, token: string): boolean {
+  const normalizedToken = normalize(token);
+  if (normalizedToken.length === 0) {
+    return true;
+  }
+
+  // Enforce digit/decimal/thousands and word boundaries on token edges so "5"
+  // matches "5-page" and "5 pages", but not "15", ".5", "5.5", "2.5", or "5,000".
+  // Digit-grouping commas are compacted first so "1,000" matches "1000"
+  // (merged-contract behaviour preserved from the previous engine).
+  const compactToken = normalizedToken.replace(/(\d),(\d)/g, "$1$2");
   const compactQuote = normalizedQuote.replace(/(\d),(\d)/g, "$1$2");
-  const pattern = new RegExp(`(?<!\\d)${escapeRegex(numToken)}(?!\\d)`);
+  const prefix = /^\d/.test(compactToken)
+    ? "(?<!\\d)(?<!\\d,)(?<!\\.)"
+    : /^\./.test(compactToken)
+      ? "(?<!\\d)(?<!\\.)"
+      : /^[a-z]/i.test(compactToken)
+        ? "\\b"
+        : "";
+  const suffix = /\d$/.test(compactToken)
+    ? "(?!\\d)(?![.,]\\d)"
+    : /[a-z]$/i.test(compactToken)
+      ? "\\b"
+      : "";
+
+  const pattern = new RegExp(
+    `${prefix}${escapeRegex(compactToken)}${suffix}`,
+  );
   return pattern.test(compactQuote);
 }
 
-/**
- * Rule R3: Every number, month, or weekday token appearing in `value` or
- * `numbersOrDates` must also appear in `sourceQuote`.
- */
-function allNumbersAndDatesInQuote(
+function verifySingleItem(
   item: RawBriefItem,
-  normalizedQuote: string
-): boolean {
-  const combinedSource = [item.value, ...item.numbersOrDates].join(" ");
-  const numbers = Array.from(new Set(extractNumbers(combinedSource)));
-  for (const num of numbers) {
-    if (!quoteContainsNumber(normalizedQuote, num)) {
-      return false;
+  normalizedOriginal: string,
+): BriefItem {
+  // R5: Null quote / unstated field -> missing.
+  if (item.sourceQuote == null) {
+    return buildUnresolvedItem(item, "missing");
+  }
+
+  const normalizedQuote = normalize(item.sourceQuote);
+
+  // R1: Empty, < 3 chars, or no letter/number characters (rejects underscores/punctuation) -> unverified.
+  if (
+    normalizedQuote.length === 0 ||
+    normalizedQuote.length < 3 ||
+    !/[\p{L}\p{N}]/u.test(normalizedQuote)
+  ) {
+    return buildUnresolvedItem(item, "unverified");
+  }
+
+  // R2: Quote must exist verbatim in original text after normalization.
+  if (!normalizedOriginal.includes(normalizedQuote)) {
+    return buildUnresolvedItem(item, "unverified");
+  }
+
+  // R3: Every number/date token (declared or extracted from value) must exist in quote.
+  const declaredTokens = sanitizeDeclaredTokens(item.numbersOrDates);
+  const defensiveTokens = extractDefensiveTokens(item.value);
+  const requiredTokens = new Set<string>([
+    ...declaredTokens,
+    ...defensiveTokens,
+  ]);
+  for (const token of requiredTokens) {
+    if (!tokenPresentInQuote(normalizedQuote, token)) {
+      return buildUnresolvedItem(item, "unverified");
     }
   }
 
-  const quoteMonths = new Set(extractMonthStems(normalizedQuote));
-  for (const monthStem of extractMonthStems(combinedSource)) {
-    if (!quoteMonths.has(monthStem)) {
-      return false;
-    }
+  const finalNumbersOrDates = buildFinalNumbersOrDates(
+    item.value,
+    declaredTokens,
+  );
+
+  // R4: Verified quote, but value contains subjective/vague wording -> unclear.
+  if (VAGUE_TERM_REGEX.test(item.value)) {
+    return {
+      id: item.id,
+      field: item.field,
+      value: item.value,
+      status: "unclear",
+      sourceQuote: item.sourceQuote,
+      numbersOrDates: finalNumbersOrDates,
+    };
   }
 
-  const quoteWeekdays = new Set(extractWeekdays(normalizedQuote));
-  for (const weekday of extractWeekdays(combinedSource)) {
-    if (!quoteWeekdays.has(weekday)) {
-      return false;
-    }
-  }
+  // Passed R1-R5: confirmed with verbatim source quote.
+  return {
+    id: item.id,
+    field: item.field,
+    value: item.value,
+    status: "confirmed",
+    sourceQuote: item.sourceQuote,
+    numbersOrDates: finalNumbersOrDates,
+  };
+}
 
-  return true;
+/**
+ * Core engine: deterministically verifies raw items against the original
+ * client text using fail-closed rules R1-R5.
+ */
+export function verifyItems(
+  items: RawBriefItem[],
+  originalText: string,
+): BriefItem[] {
+  const normalizedOriginal = normalize(originalText);
+  return items.map((item) => verifySingleItem(item, normalizedOriginal));
+}
+
+/**
+ * Route-facing single-item verifier. Preserves the merged contract semantics
+ * on top of the core engine: a null quote on a non-missing claim is
+ * `unverified` (not `missing`), and a provider-proposed `unclear` stays
+ * `unclear` after passing R1-R3.
+ */
+export function verifyItem(item: RawBriefItem, originalText: string): BriefItem {
+  const core = verifySingleItem(item, normalize(originalText));
+  if (item.sourceQuote == null && item.proposedStatus !== "missing") {
+    return { ...core, status: "unverified" };
+  }
+  if (core.status === "confirmed" && item.proposedStatus === "unclear") {
+    return { ...core, status: "unclear" };
+  }
+  return core;
 }
 
 function buildFallbackQuestion(item: BriefItem): string {
@@ -177,97 +316,10 @@ function appendUnique(target: string[], candidate: string, seen: Set<string>): v
 }
 
 /**
- * Verifies a single RawBriefItem against the original client request using
- * rules R1–R5 in strict fail-closed order.
- */
-export function verifyItem(item: RawBriefItem, originalText: string): BriefItem {
-  const normalizedOriginal = normalize(originalText);
-  const rawQuote = item.sourceQuote;
-
-  // R5: Missing item with no quote stays explicitly Missing / "To be confirmed".
-  if (rawQuote === null && item.proposedStatus === "missing") {
-    return {
-      id: item.id,
-      field: item.field,
-      value: UNRESOLVED_VALUE,
-      status: "missing",
-      sourceQuote: null,
-      numbersOrDates: [],
-    };
-  }
-
-  // R1: Empty, null (on non-missing claim), < 3 normalized chars, or no word chars.
-  const normalizedQuote = rawQuote === null ? "" : normalize(rawQuote);
-  if (
-    normalizedQuote.length < MIN_QUOTE_LENGTH ||
-    !/[a-z0-9]/.test(normalizedQuote)
-  ) {
-    return {
-      id: item.id,
-      field: item.field,
-      value: UNRESOLVED_VALUE,
-      status: "unverified",
-      sourceQuote: null,
-      numbersOrDates: [],
-    };
-  }
-
-  // R2: Verbatim substring check (after deterministic normalisation).
-  if (!normalizedOriginal.includes(normalizedQuote)) {
-    return {
-      id: item.id,
-      field: item.field,
-      value: UNRESOLVED_VALUE,
-      status: "unverified",
-      sourceQuote: null,
-      numbersOrDates: [],
-    };
-  }
-
-  // R3: Every number/date token in value / numbersOrDates must exist in the quote.
-  if (!allNumbersAndDatesInQuote(item, normalizedQuote)) {
-    return {
-      id: item.id,
-      field: item.field,
-      value: UNRESOLVED_VALUE,
-      status: "unverified",
-      sourceQuote: null,
-      numbersOrDates: [],
-    };
-  }
-
-  // R4: Quote exists verbatim, but wording is vague/subjective (or proposed unclear).
-  const hasVagueWording =
-    item.proposedStatus === "unclear" ||
-    findVagueTerms(item.value).length > 0 ||
-    findVagueTerms(rawQuote ?? "").length > 0;
-
-  if (hasVagueWording) {
-    return {
-      id: item.id,
-      field: item.field,
-      value: item.value,
-      status: "unclear",
-      sourceQuote: rawQuote,
-      numbersOrDates: item.numbersOrDates,
-    };
-  }
-
-  // Verified verbatim quote, all numbers/dates match, no vague wording.
-  return {
-    id: item.id,
-    field: item.field,
-    value: item.value,
-    status: "confirmed",
-    sourceQuote: rawQuote,
-    numbersOrDates: item.numbersOrDates,
-  };
-}
-
-/**
  * Verifies a full ExtractionResult against `originalText` and returns the
  * UI-safe ExtractResponse with final statuses, grounded vague terms, synced
  * missing fields, and prioritised client questions.
+ * (Route contract preserved from the merged backend pipeline.)
  */
 export function verify(
   extraction: ExtractionResult,
@@ -278,8 +330,6 @@ export function verify(
     verifyItem(item, originalText)
   );
 
-  // Vague terms: always include lexicon matches from originalText, plus any
-  // provider-reported terms that genuinely exist verbatim in originalText.
   const vagueTerms: string[] = [];
   const seenVague = new Set<string>();
   for (const term of findVagueTerms(originalText)) {
@@ -292,7 +342,6 @@ export function verify(
     }
   }
 
-  // Missing fields: preserve provider list + every missing/unverified item field.
   const missingFields: string[] = [];
   const seenMissing = new Set<string>();
   for (const field of extraction.missingFields) {
@@ -304,8 +353,6 @@ export function verify(
     }
   }
 
-  // Prioritised questions: keep provider questions when gaps exist, and ensure
-  // every missing/unverified/unclear item generates at least one question.
   const openItems = verifiedItems.filter((item) => item.status !== "confirmed");
   const questions: string[] = [];
   const seenQuestions = new Set<string>();
