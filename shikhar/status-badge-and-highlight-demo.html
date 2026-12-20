@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StatusBadge + Quote Highlight Demo · SH1</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    .container { max-width: 960px; margin: 0 auto; padding: 1.25rem 1.25rem 2.5rem; }
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 0.25rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
+    h2 { font-size: 1.1rem; font-weight: 600; margin: 1.4rem 0 0.7rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--line); }
+    .theme-bar { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.25rem; }
+    .theme-toggle { display: inline-flex; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+    .theme-toggle button {
+      border: none; background: transparent; color: var(--muted); font-size: 0.8rem; font-weight: 600;
+      padding: 0.35rem 0.85rem; border-radius: 999px; cursor: pointer;
+    }
+    .theme-toggle button[aria-pressed="true"] { background: var(--panel); color: var(--ink); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem; }
+    .badge-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem 1rem; flex: 1; min-width: 180px; }
+    .badge-card .label { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.5rem; }
+    .contrast-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .contrast-table th, .contrast-table td { padding: 0.55rem 0.75rem; text-align: left; border-bottom: 1px solid var(--line); }
+    .contrast-table th { font-weight: 600; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    .pass { font-weight: 700; }
+    .quote-demo { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; }
+    .quote-source { font-family: var(--serif); font-size: 1.05rem; line-height: 1.7; margin-bottom: 1.25rem; }
+    .quote-targets { display: flex; flex-direction: column; gap: 0.6rem; }
+    .quote-card {
+      background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 0.6rem 0.85rem; font-size: 0.875rem; cursor: pointer;
+    }
+    .quote-card.active, .quote-card[data-active="true"] { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+    .quote-card .ref { font-size: 0.7rem; font-weight: 700; color: var(--muted); margin-bottom: 0.25rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .note { font-size: 0.8rem; color: var(--muted); background: var(--soft); border-left: 3px solid var(--line-strong); padding: 0.6rem 0.9rem; margin-top: 1rem; }
+    .pulse-note { display: none; margin-top: 0.75rem; font-weight: 700; color: var(--missing-text); }
+    .pulse-note.show { display: block; }
+    .quote-card.peek { outline: 1px dashed var(--accent-strong); outline-offset: 1px; }
+    .quote-card.pulse { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+    .quote-source mark:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>StatusBadge + Quote Highlight</h1>
+    <p class="subtitle">SH1a–c lab · colour + icon + text · light / dark · WCAG AA contrast</p>
+
+    <div class="theme-bar">
+      <span style="font-size:0.85rem;color:var(--muted)">Theme</span>
+      <div class="theme-toggle" role="group" aria-label="Color theme">
+        <button type="button" data-theme-btn="light" aria-pressed="true">Light</button>
+        <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+
+    <h2>1. StatusBadge — four statuses</h2>
+    <div class="badge-row">
+      <div class="badge-card">
+        <div class="label">Quote found in request</div>
+        <span class="badge confirmed"><span class="icon" aria-hidden="true">✓</span> Confirmed</span>
+      </div>
+      <div class="badge-card">
+        <div class="label">Vague wording</div>
+        <span class="badge unclear"><span class="icon" aria-hidden="true">⚠</span> Unclear</span>
+      </div>
+      <div class="badge-card">
+        <div class="label">Not stated</div>
+        <span class="badge missing"><span class="icon" aria-hidden="true">?</span> Missing</span>
+      </div>
+      <div class="badge-card">
+        <div class="label">Quote failed verification</div>
+        <span class="badge unverified"><span class="icon" aria-hidden="true">?</span> Unverified</span>
+      </div>
+    </div>
+    <p class="note">Edited fields use a separate tag: <span class="edited-tag">Edited by user</span> — not a fifth status.</p>
+
+    <h2>Live contrast ratios (text on badge background)</h2>
+    <table class="contrast-table" id="contrast-table">
+      <thead>
+        <tr><th>Badge</th><th>Sample</th><th>Ratio</th><th>WCAG AA</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">Ratios are computed from live CSS tokens. AA normal text requires ≥ 4.5 : 1.</p>
+
+    <h2>2. Two-way quote highlighting</h2>
+    <p class="subtitle">Click a mark → matching card. Click a card → matching mark. Duplicate quotes highlight every occurrence and activate the first. Missing cards pulse “To be confirmed”.</p>
+
+    <div class="quote-demo">
+      <div class="quote-source" id="source">
+        Hi, please build a <mark class="mark vague" data-id="q3" tabindex="0" role="button" aria-label="Highlight vague phrase: modern">modern</mark> website
+        <mark class="mark vague" data-id="q4" tabindex="0" role="button" aria-label="Highlight vague phrase: quickly">quickly</mark>.
+        Just a simple <mark class="mark confirmed" data-id="q1" tabindex="0" role="button" aria-label="Highlight quote: 5-page site">5-page site</mark>
+        with a <mark class="mark confirmed" data-id="q2" data-occ="1" tabindex="0" role="button" aria-label="Highlight quote: contact form, first occurrence">contact form</mark>.
+        Please include the <mark class="mark confirmed" data-id="q2" data-occ="2" tabindex="0" role="button" aria-label="Highlight quote: contact form, second occurrence">contact form</mark> on every page.
+      </div>
+      <p class="pulse-note" id="pulseNote">To be confirmed</p>
+
+      <div class="quote-targets" id="targets">
+        <div class="quote-card" data-id="q1" tabindex="0" role="button">
+          <div class="ref">✓ Confirmed · Pages</div>
+          5-page site
+          <p class="quote-exhibit"><span class="who">Quote found in request</span>“5-page site”</p>
+        </div>
+        <div class="quote-card" data-id="q2" tabindex="0" role="button">
+          <div class="ref">✓ Confirmed · Feature</div>
+          contact form
+          <p class="quote-exhibit"><span class="who">Quote found in request</span>“contact form”</p>
+        </div>
+        <div class="quote-card" data-id="q3" tabindex="0" role="button">
+          <div class="ref">⚠ Unclear · Design style</div>
+          modern
+          <p class="quote-exhibit vague"><span class="who">Quote found in request</span>“modern”</p>
+        </div>
+        <div class="quote-card" data-id="q4" tabindex="0" role="button">
+          <div class="ref">⚠ Unclear · Timeline wording</div>
+          quickly
+          <p class="quote-exhibit vague"><span class="who">Quote found in request</span>“quickly”</p>
+        </div>
+        <div class="quote-card" data-id="q5" tabindex="0" role="button">
+          <div class="ref">? Missing · Deadline <span class="edited-tag">Edited by user</span></div>
+          To be confirmed
+        </div>
+        <div class="quote-card" data-id="q6" tabindex="0" role="button">
+          <div class="ref">? Missing · Budget</div>
+          To be confirmed
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const themeBtns = document.querySelectorAll("[data-theme-btn]");
+
+    function setTheme(theme) {
+      root.dataset.theme = theme === "dark" ? "dark" : "light";
+      themeBtns.forEach((btn) => {
+        btn.setAttribute("aria-pressed", btn.dataset.themeBtn === theme ? "true" : "false");
+      });
+      computeContrast();
+    }
+    themeBtns.forEach((btn) => btn.addEventListener("click", () => setTheme(btn.dataset.themeBtn)));
+
+    function parseColor(cssColor) {
+      const el = document.createElement("div");
+      el.style.color = cssColor;
+      document.body.appendChild(el);
+      const computed = getComputedStyle(el).color;
+      document.body.removeChild(el);
+      const m = computed.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      return m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
+    }
+    function relativeLuminance([r, g, b]) {
+      const [rs, gs, bs] = [r, g, b].map((c) => {
+        c = c / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+    }
+    function contrastRatio(fg, bg) {
+      const L1 = relativeLuminance(fg), L2 = relativeLuminance(bg);
+      return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+    }
+    function computeContrast() {
+      const styles = getComputedStyle(root);
+      const pairs = [
+        { name: "Confirmed", sample: '<span class="badge confirmed"><span class="icon" aria-hidden="true">✓</span> Confirmed</span>', fg: "--confirmed-text", bg: "--confirmed-surface" },
+        { name: "Unclear", sample: '<span class="badge unclear"><span class="icon" aria-hidden="true">⚠</span> Unclear</span>', fg: "--unclear-text", bg: "--unclear-surface" },
+        { name: "Missing", sample: '<span class="badge missing"><span class="icon" aria-hidden="true">?</span> Missing</span>', fg: "--missing-text", bg: "--missing-surface" },
+        { name: "Unverified", sample: '<span class="badge unverified"><span class="icon" aria-hidden="true">?</span> Unverified</span>', fg: "--missing-text", bg: "--missing-surface" }
+      ];
+      const tbody = document.querySelector("#contrast-table tbody");
+      tbody.innerHTML = "";
+      pairs.forEach((p) => {
+        const ratio = contrastRatio(parseColor(styles.getPropertyValue(p.fg).trim()), parseColor(styles.getPropertyValue(p.bg).trim()));
+        const pass = ratio >= 4.5;
+        const tr = document.createElement("tr");
+        tr.innerHTML = "<td>" + p.name + "</td><td>" + p.sample + "</td><td>" + ratio.toFixed(2) + " : 1</td><td class='" + (pass ? "pass" : "fail") + "'>" + (pass ? "Pass" : "Fail") + "</td>";
+        tbody.appendChild(tr);
+      });
+    }
+
+    const marks = document.querySelectorAll("#source mark");
+    const cards = document.querySelectorAll("#targets .quote-card");
+    const pulseNote = document.getElementById("pulseNote");
+
+    function clearActive() {
+      marks.forEach((m) => { m.classList.remove("active", "peek"); m.dataset.active = "false"; });
+      cards.forEach((c) => { c.classList.remove("active", "peek", "pulse"); c.dataset.active = "false"; });
+      pulseNote.classList.remove("show");
+    }
+    function scrollBehavior() {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    }
+    function activate(id, fromMark) {
+      clearActive();
+      const foundMarks = document.querySelectorAll('#source mark[data-id="' + id + '"]');
+      const card = document.querySelector('#targets .quote-card[data-id="' + id + '"]');
+      if (!foundMarks.length) {
+        // Missing item: no mark exists — pulse "To be confirmed" on the card + note.
+        if (card) { card.classList.add("active", "pulse"); card.dataset.active = "true"; }
+        pulseNote.classList.add("show");
+        return;
+      }
+      // Duplicate quotes: every occurrence stays highlighted (base mark style);
+      // only the FIRST occurrence becomes active (03-highlight-interaction.md).
+      const first = foundMarks[0];
+      first.classList.add("active");
+      first.dataset.active = "true";
+      first.scrollIntoView({ block: "center", behavior: scrollBehavior() });
+      if (card) {
+        card.classList.add("active");
+        card.dataset.active = "true";
+        if (fromMark) card.scrollIntoView({ block: "center", behavior: scrollBehavior() });
+      }
+    }
+    function setPeek(id, on) {
+      document.querySelectorAll('#source mark[data-id="' + id + '"]').forEach((m) => m.classList.toggle("peek", on));
+      const card = document.querySelector('#targets .quote-card[data-id="' + id + '"]');
+      if (card) card.classList.toggle("peek", on);
+    }
+    function bind(el, isMark) {
+      el.addEventListener("click", () => activate(el.dataset.id, isMark));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(el.dataset.id, isMark); }
+      });
+      // Peek: hover/focus gives a subtle outline only — no scroll, no activation.
+      el.addEventListener("mouseenter", () => setPeek(el.dataset.id, true));
+      el.addEventListener("mouseleave", () => setPeek(el.dataset.id, false));
+      el.addEventListener("focus", () => setPeek(el.dataset.id, true));
+      el.addEventListener("blur", () => setPeek(el.dataset.id, false));
+    }
+    marks.forEach((m) => bind(m, true));
+    cards.forEach((c) => bind(c, false));
+    computeContrast();
+  </script>
+</body>
+</html>
