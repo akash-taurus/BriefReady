@@ -14,7 +14,7 @@ import {
   type RawBriefItem,
 } from "./types";
 import { findVagueTerms } from "./verification";
-import { detectProjectType, type ProjectType } from "./projectType";
+import { detectProjectType, TENTATIVE_PATTERN, type ProjectType } from "./projectType";
 
 interface MatchRule {
   field: string;
@@ -51,6 +51,7 @@ const FEATURE_RULES: MatchRule[] = [
   { field: "Feature: Dark mode", pattern: /\bdark\s+mode\b/i },
   { field: "Feature: Chat", pattern: /\b(?:live\s+chat|chat(?:bot)?)\b/i },
   { field: "Feature: Newsletter", pattern: /\bnewsletter\b/i },
+  { field: "Feature: Blog", pattern: /\bblog\b/i },
   { field: "Feature: Responsive / Mobile", pattern: /\b(?:responsive|mobile[- ]friendly)\b/i },
 ];
 
@@ -234,12 +235,14 @@ export function runHeuristic(originalText: string): ExtractionResult {
     if (!match) continue;
     const clause = findClauseForMatch(clauses, rule.pattern) ?? match;
     const clauseVague = findVagueTerms(clause);
+    // Tentative deliverables ("considering…", "might build…") are never confirmed.
+    const clauseTentative = TENTATIVE_PATTERN.test(clause);
     // Keep quote tight around phrase when possible, or clause if short.
     const quote = clause.length <= 140 ? clause : match;
     pushItem(
       rule.field,
       match,
-      clauseVague.length > 0 ? "unclear" : "confirmed",
+      clauseVague.length > 0 || clauseTentative ? "unclear" : "confirmed",
       quote
     );
     foundDeliverable = true;
@@ -258,14 +261,16 @@ export function runHeuristic(originalText: string): ExtractionResult {
     );
   }
 
-  // 3. Features
+  // 3. Features (tentative mentions in the enclosing clause stay Unclear)
   for (const rule of FEATURE_RULES) {
     const match = exactMatch(originalText, rule.pattern);
     if (!match) continue;
+    const clause = findClauseForMatch(clauses, rule.pattern) ?? match;
+    const tentative = TENTATIVE_PATTERN.test(clause);
     pushItem(
       rule.field,
       match,
-      findVagueTerms(match).length > 0 ? "unclear" : "confirmed",
+      findVagueTerms(match).length > 0 || tentative ? "unclear" : "confirmed",
       match
     );
   }

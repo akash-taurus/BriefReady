@@ -81,3 +81,37 @@ export function isIrrelevantMissingField(field: string, type: ProjectType): bool
   const lower = field.toLowerCase();
   return IRRELEVANT_MISSING_KEYWORDS[type].some((keyword) => lower.includes(keyword));
 }
+
+/**
+ * Strong tentative markers: the client is considering an option, not
+ * committing to it. Quote verification alone must never mark these Confirmed.
+ * (Bare modals like may/can/could are intentionally excluded — too common in
+ * legitimate committed requirements.)
+ */
+export const TENTATIVE_PATTERN =
+  /\b(?:consider\w*|might|maybe|possibly|thinking\s+about|explor\w+|optionally|optional|tentativ\w*)\b/i;
+
+/** Approximate-deadline qualifiers: a deadline carrying one is a target window, not a firm date. */
+export const APPROX_DEADLINE_PATTERN =
+  /\b(?:around|about|roughly|approximately|preferably|ideally)\b/i;
+
+/**
+ * Generic missing-field allowlist per type (verifier wrapper policy):
+ * a provider-suggested missing field with no keyword here is a generic
+ * template field for this project type and is dropped from missingFields.
+ * `other` allows everything (no taxonomy to enforce).
+ */
+const GENERIC_ALLOW_KEYWORDS: Record<ProjectType, string[]> = {
+  website: ["page", "screen", "content", "asset", "copy", "hosting", "domain", "design", "mobile", "purpose", "goal", "budget", "deadline", "timeline", "feature", "integration", "seo", "audience", "definition", "style", "color", "brand"],
+  app: ["flow", "feature", "platform", "integration", "deadline", "budget", "design", "mvp", "scope", "user", "role", "definition", "style", "color"],
+  branding: ["brand", "deliverable", "design", "audience", "deadline", "budget", "guideline", "usage", "logo", "revision", "approval", "color", "style", "tone"],
+  marketing: ["audience", "platform", "channel", "campaign", "objective", "offer", "message", "budget", "deadline", "timeline", "content", "asset", "metric", "kpi", "goal"],
+  consultation: ["objective", "challenge", "problem", "metric", "success", "kpi", "decision", "stakeholder", "deadline", "budget", "scope", "goal"],
+  other: [],
+};
+
+export function isGenericMissingField(field: string, type: ProjectType): boolean {
+  if (type === "other") return false;
+  const lower = field.toLowerCase();
+  return !GENERIC_ALLOW_KEYWORDS[type].some((keyword) => lower.includes(keyword));
+}
