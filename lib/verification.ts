@@ -446,14 +446,16 @@ function findOriginalTermQuote(originalText: string, term: string): string | nul
 
 function termAlreadyCited(items: BriefItem[], termQuote: string): boolean {
   const normalizedTerm = normalize(termQuote);
-  // A Confirmed card must not hide a vague word. Only an Unclear citation
-  // counts as already surfaced for the audit.
-  return items.some(
-    (item) =>
-      item.status === "unclear" &&
-      item.sourceQuote != null &&
-      normalize(item.sourceQuote).includes(normalizedTerm),
-  );
+  // Count a vague word as surfaced only when an Unclear card is about that
+  // word, not merely because a longer Unclear sentence happens to contain it.
+  return items.some((item) => {
+    if (item.status !== "unclear" || item.sourceQuote == null) return false;
+    const quote = normalize(item.sourceQuote);
+    if (quote === normalizedTerm) return true;
+    return (
+      /^style\s*\/\s*clarity/i.test(item.field) && quote.includes(normalizedTerm)
+    );
+  });
 }
 
 /** Digits, dates, or operational scope words keep a concrete field Confirmed. */
@@ -519,6 +521,29 @@ function recoverStatedBudget(
 
   if (!existing) return [...items, recovered];
   return items.map((item) => (item === existing ? recovered : item));
+}
+
+const VAGUE_DEADLINE_ONLY =
+  /^(?:asap|quickly|quick|soon|urgent(?:ly)?|fast(?:\s+turnaround)?)$/i;
+
+/**
+ * A vague urgency word is Unclear, but the launch date itself is still
+ * unstated. Keep Deadline as Missing so the judge path shows
+ * "To be confirmed" beside the Unclear quickly/soon card.
+ */
+function keepVagueOnlyDeadlineMissing(items: BriefItem[]): BriefItem[] {
+  return items.map((item) => {
+    if (!/deadline|timeline|launch/i.test(item.field)) return item;
+    if (item.status !== "unclear" || !item.sourceQuote) return item;
+    if (!VAGUE_DEADLINE_ONLY.test(item.sourceQuote.trim())) return item;
+    return {
+      ...item,
+      value: UNRESOLVED_VALUE,
+      status: "missing",
+      sourceQuote: null,
+      numbersOrDates: [],
+    };
+  });
 }
 
 function recoverStatedDeadline(
@@ -890,11 +915,17 @@ export function verify(
     recoverStatedContentOwner(
       recoverStatedDeadline(
         recoverStatedBudget(
-          ensureMissingAuditItems(
-            promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
-            extraction.missingFields,
-            projectType,
-            hasStatedAudienceOrPurpose,
+          promoteLeftoverVagueTerms(
+            keepVagueOnlyDeadlineMissing(
+              ensureMissingAuditItems(
+                promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
+                extraction.missingFields,
+                projectType,
+                hasStatedAudienceOrPurpose,
+              ),
+            ),
+            vagueTerms,
+            originalText,
           ),
           originalText,
         ),

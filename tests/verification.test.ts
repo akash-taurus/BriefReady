@@ -541,6 +541,51 @@ describe("verify() — full response integrity", () => {
     assert.equal(verified.missingFields.length, 0);
   });
 
+  it("keeps Deadline Missing when the only timing word is vague", () => {
+    const text = "Build a modern website quickly.";
+    const extraction: ExtractionResult = {
+      items: [
+        makeItem({
+          id: "1",
+          field: "Deadline",
+          value: "Quickly",
+          proposedStatus: "unclear",
+          sourceQuote: "quickly",
+        }),
+        makeItem({
+          id: "2",
+          field: "Design style",
+          value: "Modern",
+          proposedStatus: "unclear",
+          sourceQuote: "modern",
+        }),
+      ],
+      vagueTerms: ["modern", "quickly"],
+      missingFields: ["Pages", "Deadline"],
+      questions: [],
+    };
+
+    const verified = verify(extraction, text);
+    assert.equal(
+      verified.items.find((item) => item.field === "Deadline")?.status,
+      "missing",
+    );
+    assert.ok(
+      verified.items.some(
+        (item) =>
+          item.status === "unclear" &&
+          item.sourceQuote?.toLowerCase() === "quickly",
+      ),
+    );
+    assert.ok(
+      verified.items.some(
+        (item) =>
+          item.status === "unclear" &&
+          item.sourceQuote?.toLowerCase() === "modern",
+      ),
+    );
+  });
+
   it("still asks budget on a vague request even when budget is unstated", () => {
     const text = "Build a modern website quickly.";
     const extraction: ExtractionResult = {
