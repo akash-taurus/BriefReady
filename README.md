@@ -1,49 +1,51 @@
 # BriefReady
 
 **Team MakeNoMistakes** · CodeWarriors India 2026 (Round 2)  
-**Turning vague client requests into evidence-grounded scoping briefs.**
+**Turning messy client messages into evidence-grounded scoping briefs.**
 
 > **Core Guarantee:** No verbatim quote ⇒ never `Confirmed`. Zero silent AI assumptions.  
-> **Live:** Deployed on Vercel (production). Phase 2 execution evidence (API, browser, and unit suites) is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6.
+> **Live App:** Deployed publicly on Vercel (no login or sign-up required). Full verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md).
 
 - **Live App (Vercel):** https://briefready-sandy-eta.vercel.app (public link, no sign-in required)
+- **Source Repository:** https://github.com/akash-taurus/BriefReady.git
 - **Shared Data Contract:** [`lib/types.ts`](lib/types.ts)
-- **QA Artifacts:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`design-system/`](design-system/README.md)
+- **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)
 
 ---
 
 ## Problem Statement
 
-Freelancers, small agencies, and student dev teams routinely receive vague 1–3 sentence project requests over WhatsApp, email, or DMs (e.g., *"Build a modern website quickly"*). Acting on unclarified scope leads to unbilled rework, while asking a generic LLM to "write a scope brief" causes it to silently invent page counts, timelines, and deliverables the client never stated.
+Freelancers, small agencies (2–10 people), and student dev teams routinely receive vague 1–3 sentence project requests over WhatsApp, email, or DMs (e.g., *"Build a modern website quickly."*). Acting on unclarified scope leads to unbilled rework, while asking a generic LLM to "write a scope brief" causes it to silently invent page counts, budgets, timelines, and deliverables the client never stated.
 
-BriefReady extracts structured scope items from raw client text, **deterministically verifies every claim against exact verbatim substrings** of the original request, and surfaces unverified or vague items as `"To be confirmed"` alongside ready-to-send client clarification questions.
+BriefReady extracts structured scope items from raw client text, **deterministically verifies every claim against exact verbatim substrings** of the original request in code, and surfaces unverified or vague items as `"To be confirmed"` alongside ready-to-send client clarification questions.
 
 ---
 
-## Core MVP Features
+## Verified Round 2 MVP Features
 
-Shipped in Round 2. API-level, browser, and unit verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6 (62 node tests + 30 Vitest tests green).
+All API, verification-engine, and unit-suite behaviours below are verified on the merged `main` build (`9b38297`, `62/62` node tests + `30/30` Vitest + live `https://briefready-sandy-eta.vercel.app/api/extract` checks); live browser spot-checks post-UI-redesign are tracked in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md):
 
-- [x] **Paste & Guard (`InputPanel`):** Paste client WhatsApp/email/DM text or load a built-in sample; empty/too-short inputs prompt inline without calling the API.
-- [x] **2-Step Processing:** Displays `Extracting` → `Verifying` progress and renders nothing until deterministic verification completes.
-- [x] **Split-Screen Evidence Review:** Original client text on the left with `<mark>` quote highlights; grouped `Confirmed`, `Unclear`, and `Missing / To be confirmed` items on the right.
-- [x] **Interactive Highlighting & Inline Editing:** Click items to locate quotes; edit any field or checklist item inline (tagged `"Edited by user"` without altering original quote evidence).
-- [x] **Copy-Ready Outputs:** Separate **Copy for WhatsApp / Email** (plain numbered questions) and **Copy Brief** actions.
-- [x] **Offline-Resilient Extraction:** `Groq → Gemini Flash → offline heuristic` fallback chain with `localStorage` draft persistence, mobile `375px` tab layout, and dark mode.
-- [x] **Context-aware fields:** Project type (website/app/branding/marketing/consultation) drives which fields are extracted/asked — no fixed generic template (prompt v1.2.1).
+- [x] **Unified Command Composer & Input Guard (`InputPanel`):** Paste WhatsApp/email/DM text or load 4 built-in presets (`Vague 1-liner`, `5-page site`, `Messy WhatsApp`, `Clear spec`) with `Cmd/Ctrl+Enter` submit; inputs under 10 trimmed characters prompt inline without calling the API (`400` enforced server-side above `12,000` chars -> `413`).
+- [x] **2-Step Processing State:** Displays `Extract structured requirements` -> `Verify verbatim quotes & numbers in code` and renders nothing before deterministic verification completes.
+- [x] **Matte Graphite & Warm Paper SaaS UI:** Low-glare dark-first theme (`#151517` / `#1C1C1F`) with warm paper light mode (`#EFECE6` / `#F8F6F2`), View Transitions optical crossfade (`ThemeToggle`), custom `24x24` document-with-tick SVG mark + `BETA` pill, and symmetrical centered 5-step stepper (`1 Paste -> 5 Copy`).
+- [x] **Split-Screen Evidence Review & Bidirectional Highlighting:** Original client message on the left with `<mark>` quote highlights; grouped `Confirmed`, `Unclear`, and `Missing / To be confirmed` cards, Deliverables checklist, and Questions preview on the right (`SplitReview`, `AuditList`, `BriefEditor`, `QuestionsPanel`).
+- [x] **Deterministic Quote Verification (`verify()` R1–R6):** Rejects empty/short quotes (R1), hallucinated quotes (R2), number/date mismatches (R3), vague terms (R4), unstated fields (R5 -> `"To be confirmed"`), and instruction-only prompt injections (R6).
+- [x] **Context-Aware Fields & Certainty Calibration:** Classifies project type (`website`, `app`, `branding`, `marketing`, `consultation`) to avoid forcing irrelevant templates and keeps tentative, approximate, or inferred claims `Unclear` (`PROMPT_VERSION = "1.2.1"`).
+- [x] **Inline Editing & Copy-Ready Outputs:** Edit any brief item or deliverable inline (`Edited by user` badge kept separate from original quotes) and copy via separate **Copy for WhatsApp / Email** (plain numbered text) and **Copy Brief** buttons.
+- [x] **Triple-Resilient Extraction & Local Persistence:** `Groq -> Gemini -> offline heuristic` fallback chain, browser-only `localStorage` draft recovery (`briefready:draft:v1`), and responsive `375px` mobile `Original | Brief & Audit` tabs.
 
 ---
 
 ## Tech Stack & 4-Step Pipeline
 
-**Stack:** Next.js (App Router) · React · TypeScript · Zod · Vercel · Design-system CSS (`design-system/tokens.css` pattern embedded in `app/globals.css`)
+**Stack:** Next.js `16.5.3` (App Router, Turbopack) · React `19.3.1` · TypeScript `5.8` · Zod `^3.24.4` · `next/font/google` (`Inter` + `JetBrains Mono`) · Vercel · Custom CSS Design System (`app/globals.css`, matte dark/light tokens; legacy Paper & Signal reference specs archived in `design-system/`) · `tsx` (`node:test`) & Vitest `5.1.2`
 
 ```text
 Raw Input (Browser)
-  └─► 1. Structured JSON Extraction: POST /api/extract (context-aware by project type, prompt v1.2.1; Groq GPT-OSS 120B → Gemini Flash → Heuristic)
-        └─► 2. Schema Gate: Zod validation (lib/types.ts)
-              └─► 3. Deterministic Quote Verification: verify() rules R1–R6 (code, not prompt)
-                    └─► 4. UI Render: Verified BriefItem[] + prioritised client questions
+  └─► 1. Structured JSON Extraction: POST /api/extract (prompt v1.2.1, context-aware by project type; Groq openai/gpt-oss-120b -> Gemini gemini-3.5-flash-lite -> Offline Heuristic)
+        └─► 2. Schema Gate: Zod validation (lib/schema.ts, 1 bounded repair retry)
+              └─► 3. Deterministic Quote Verification: verify() rules R1–R6 (lib/verification.ts — code, not prompt)
+                    └─► 4. UI Render: Verified BriefItem[] + prioritised plain-text client questions
 ```
 
 ### Architecture Decision Log (D1–D5)
@@ -51,20 +53,20 @@ Raw Input (Browser)
 | ID | Decision | Alternative Rejected | Rationale |
 |----|----------|----------------------|-----------|
 | **D1** | Next.js App Router monolith (`app/api/extract`) | Separate backend service | Single Vercel deploy, shared [`lib/types.ts`](lib/types.ts), zero CORS/auth overhead |
-| **D2** | Groq → Gemini Flash → offline heuristic chain | Single LLM provider | Prevents judging-day API outage or rate-limit dead-ends |
+| **D2** | Groq -> Gemini -> offline heuristic chain | Single LLM provider | Prevents judging-day API outage or rate-limit dead-ends |
 | **D3** | Deterministic `verify()` in TypeScript code | Prompt-only self-verification | LLMs hallucinate quotes and numbers; code guarantees fail-closed truth |
 | **D4** | Browser `localStorage` only (no auth/DB) | User accounts + Postgres | Meets zero-login judge rule and avoids storing client text server-side |
-| **D5** | Unverified claims downgrade to `"To be confirmed"` | Showing unverified claims with warnings | Prevents users from anchoring on AI-invented scope |
+| **D5** | Unverified claims downgrade to `"To be confirmed"` | Showing unverified claims with warnings | Prevents freelancers from anchoring on AI-invented scope |
 
 ---
 
 ## Local Setup
 
-> The Next.js app is scaffolded in this repo (`package.json`, `app/`, `lib/`, `components/`).
-
-### 1. Install Dependencies
+### 1. Clone & Install Dependencies
 
 ```bash
+git clone https://github.com/akash-taurus/BriefReady.git
+cd BriefReady
 npm install
 ```
 
@@ -72,61 +74,66 @@ npm install
 
 Copy `.env.example` to `.env.local`. All keys are **server-side only** (never prefixed with `NEXT_PUBLIC_` and never committed to Git).
 
-| Variable | Required | Purpose |
-|----------|----------|---------|
+| Variable | Required | Default / Purpose |
+|----------|----------|-------------------|
 | `GROQ_API_KEY` | Recommended | Primary AI extraction provider (Groq) |
 | `GEMINI_API_KEY` | Recommended | Fallback AI extraction provider (Google Gemini) |
-| `GROQ_MODEL` | Optional | Override default Groq model ID |
-| `GEMINI_MODEL` | Optional | Override default Gemini model ID |
+| `GROQ_MODEL` | Optional | Defaults to `openai/gpt-oss-120b` ([`lib/providers.ts`](lib/providers.ts)) |
+| `GEMINI_MODEL` | Optional | Defaults to `gemini-3.5-flash-lite` ([`lib/providers.ts`](lib/providers.ts)) |
 
-If both API keys are omitted or fail at runtime, `/api/extract` falls back to the offline rule-based heuristic extractor (still gated by `verify()`).
+If both API keys are omitted or fail at runtime, `/api/extract` falls back to the offline deterministic heuristic extractor (still gated by `verify()`). *(Dev-only fault-injection flags `FORCE_GROQ_FAIL` / `FORCE_GEMINI_FAIL` are ignored when `NODE_ENV === "production"`.)*
 
-### 3. Run Locally & Test
+### 3. Run Locally & Verify
 
 ```bash
-npm run dev      # Start local dev server (http://localhost:3000)
-npm run build    # Production build check (matches Vercel build)
-npm test         # Run verification & unit test suite (node:test via tsx)
-npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
+npm run dev          # Start local dev server (http://localhost:3000)
+npm run typecheck    # TypeScript check (tsc --noEmit)
+npm test             # Run unit & backend suites (tsx --test tests/*.test.ts — 62 tests)
+npm run test:vitest  # Run Vitest verification suite (__tests__/verification.test.ts — 30 tests)
+npm run build        # Production build check (matches Vercel build)
 ```
 
 ---
 
-## Privacy & Human Oversight
+## Privacy, Security & Human Oversight
 
-- **No login, no server database:** BriefReady requires no sign-in and stores nothing on any server.
-- **Browser-only persistence:** Drafts (`BriefDraft`) are saved strictly in your browser's `localStorage`.
-- **External AI transit:** When Groq or Gemini is active, pasted text is sent over HTTPS from the server route to the AI API for extraction. The UI explicitly advises users to **omit sensitive/confidential client data**.
-- **Server-side keys only:** API credentials live exclusively in server environment variables and are never shipped in client bundles.
-- **Nothing auto-sent:** BriefReady never sends WhatsApp messages or emails automatically; users review and copy text manually.
-- **Explicit human edits:** Any field modified by the user in the Brief Editor is tagged `"Edited by user"` so human judgement remains visually distinct from verbatim client quotes.
+- **No login, no server database:** BriefReady requires no sign-in and stores nothing in any server database.
+- **Browser-only persistence:** Drafts (`briefready:draft:v1`) and theme preference (`briefready:theme:v1`) stay strictly in your browser's `localStorage` with strict shape validation on load (`lib/storage.ts`).
+- **External AI transit:** When Groq or Gemini is active, pasted text is sent over HTTPS from the server route to the AI API for extraction. The composer explicitly reminds users: **`Local-only · Omit sensitive data`**.
+- **Server-side keys only:** API credentials live strictly in server environment variables (`x-goog-api-key` header for Gemini; Bearer auth for Groq) and never appear in client HTML/JS bundles.
+- **Nothing auto-sent:** BriefReady never sends WhatsApp messages or emails automatically; users review, edit, and copy text manually.
+- **Explicit human edits:** Any field modified by the user is tagged `"Edited by user"` so human judgement remains visually distinct from verbatim client quotes.
 
 ---
 
-## Disclosures
+## External Services & AI Disclosures
 
-- **Frameworks & Libraries:** Next.js (App Router), React, TypeScript, Zod, Vitest + tsx (tests). UI styling uses the `design-system/` tokens directly in `app/globals.css` (no Tailwind/shadcn runtime dependency in the shipped build).
-- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary — verified live in production function logs) and Google Gemini (`gemini-3.5-flash-lite` default, fallback configured in production env; live Groq `429` → Gemini fallback observed in production logs on 21 Dec 2026), plus a deterministic offline heuristic extractor. Extraction prompt v1.2.1 (context-aware by project type, with certainty calibration: tentative/approximate/inferred items are never Confirmed).
-- **Hosting:** Vercel.
-- **AI Coding Tools:** AI coding assistants were used during development for scaffolding, documentation, and test generation; all verification logic and QA results are validated against deterministic tests and live deployed behaviour.
+- **Frameworks & Libraries:** Next.js `16.5.3` (App Router), React `19.3.1`, TypeScript `5.8`, Zod `^3.24.4`, `next/font/google` (`Inter`, `JetBrains Mono`), `tsx` + Vitest `5.1.2` (tests). Zero Tailwind/shadcn runtime dependencies in the shipped CSS (`app/globals.css`).
+- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary) and Google Gemini (`gemini-3.5-flash-lite` default, fallback), plus a deterministic offline heuristic extractor. Extraction prompt `v1.2.1` enforces untrusted-data fencing, project-type adaptation, and certainty calibration.
+- **Hosting:** Vercel (`https://briefready-sandy-eta.vercel.app`).
+- **AI Coding Tools:** AI coding assistants were used during development for scaffolding, UI redesign iterations, documentation, and test generation; all verification rules and QA results are validated against deterministic unit suites and live deployed API behaviour.
 
 ---
 
 ## Known Limitations
 
-1. **Quote match ≠ semantic certainty:** A verbatim substring match proves the words exist in the original request, not that the AI interpreted their intent correctly — which is why `sourceQuote` is always displayed beside `Confirmed` items for human review.
-2. **Heuristic fallback is narrower than LLM extraction:** When both AI providers are unavailable, the offline heuristic catches common patterns and vague terms but has lower recall on complex phrasing.
-3. **Single-device `localStorage`:** Drafts persist in the current browser only and do not sync across devices.
+1. **Quote match ≠ semantic certainty:** A verbatim substring match proves the words exist in the original request, not that the AI interpreted intent perfectly — which is why `sourceQuote` is always displayed beside `Confirmed` items for human review.
+2. **Offline heuristic is narrower than LLM extraction:** When both AI providers are unavailable, rule-based extraction has lower recall on nuanced phrasing (though it still passes through `verify()`).
+3. **Single-device `localStorage`:** Drafts persist in the active browser only and do not sync across devices.
 4. **External API transit:** Full LLM extraction requires outbound server-to-API connectivity and valid keys.
-5. **Gemini fallback proof:** Production logs on 21 Dec 2026 recorded Groq `429` falling through to Gemini. See `docs/QA_TEST_LOG.md` §6.
 
 ---
 
-## Round 3 Roadmap *(Planned — Not Shipped in Round 2)*
+## Future Prospects / Round 3 Roadmap *(Planned — Not Shipped in Round 2)*
 
-1. **Reply re-analysis diffing:** Paste a client's follow-up reply to transition `Missing` → `Confirmed` while preserving `editedByUser` fields.
-2. **Saved client job records:** Multi-brief workspace with statuses (`draft` / `awaiting` / `confirmed`).
-3. **Sign-off exports & chat intake:** PDF/Markdown brief export and `.txt` WhatsApp chat export ingestion.
+### Near-Term (Round 3)
+1. **Round-trip client reply re-analysis diffing:** Paste a client's follow-up reply to transition answered items (`Missing -> Confirmed`) with verbatim reply quotes without overwriting `Edited by user` fields ([`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)).
+2. **Saved client job records & statuses:** Multi-brief workspace tracking jobs across `Draft` / `Awaiting Client` / `Confirmed` without adding client logins.
+3. **Sign-off exports & intake:** One-click PDF/Markdown brief exports, WhatsApp `.txt` chat-export upload, and Hinglish / code-mixed normalisation.
+
+### Longer-Term
+- Optional cloud sync and shared workspaces for small 2–10 person studios.
+- Post-kickoff scope-change diffing to compare mid-project client requests against the original signed brief.
 
 ---
 
@@ -134,9 +141,9 @@ npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
 
 | Member | Role | Primary Ownership |
 |--------|------|-------------------|
-| **Akash Maheshwari** | Team Lead & Architecture | [`lib/types.ts`](lib/types.ts), architecture decisions, Vercel deploy, final submission |
-| **Keshav Bhandari** | Frontend Lead | `app/page.tsx`, split-screen review, editor, copy actions, `localStorage`, mobile/dark UI |
-| **Shikhar Gupta** | UI/UX & Interactive | Design tokens, `StatusBadge` spec, highlight interaction spec, copy templates, A11y |
-| **Sudhanshu Sharma** | Backend & AI Pipeline | `app/api/extract/route.ts`, `lib/prompts.ts`, `lib/providers.ts`, fallback chain |
-| **Mayank Kumar Chauhan** | Verification & Core Logic | `lib/normalize.ts`, `lib/verification.ts` (R1–R6), `lib/heuristic.ts` lexicon, unit tests |
-| **Adhiraj Thakur** | Research, QA & Docs | `docs/QA_TEST_LOG.md`, `docs/QA_FIXTURES.md`, `README.md`, `docs/ROUND2_PDF_SECTIONS.md` |
+| **Akash Maheshwari** | Team Lead & Architecture | [`lib/types.ts`](lib/types.ts), architecture decisions, CI gate, Vercel deploy, final submission PDF |
+| **Keshav Bhandari** | Frontend Lead | Page shell, split-screen review architecture, brief editor, copy actions, `localStorage`, mobile tab layout |
+| **Shikhar Gupta** | UI/UX & Interactive Features | [`design-system/`](design-system/README.md) tokens, badge & highlight interaction specs, copy templates, A11y |
+| **Sudhanshu Sharma** | Backend & AI Pipeline | [`app/api/extract/route.ts`](app/api/extract/route.ts), [`lib/prompts.ts`](lib/prompts.ts), [`lib/providers.ts`](lib/providers.ts), Zod schemas, fallback chain |
+| **Mayank Kumar Chauhan** | Verification & Core Logic | [`lib/normalize.ts`](lib/normalize.ts), [`lib/verification.ts`](lib/verification.ts) (R1–R6), [`lib/heuristic.ts`](lib/heuristic.ts), verification unit suites |
+| **Adhiraj Thakur** | Research, QA, Docs & Frontend UI Redesign | Matte Graphite & Warm Paper SaaS UI redesign ([`app/globals.css`](app/globals.css), [`components/`](components/BriefReadyApp.tsx), unified composer, split-screen review polish, custom document-tick SVG logo), plus [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md), [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md), [`README.md`](README.md), and [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) |
