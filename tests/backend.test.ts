@@ -349,7 +349,7 @@ describe("runHeuristic() (S2c)", () => {
     assert.equal(owner?.status, "confirmed");
     assert.equal(owner?.sourceQuote, "I will provide all text and images");
     assert.equal(
-      verified.questions.filter((q) => q.toLowerCase().includes("sign")).length,
+      verified.questions.filter((q) => /sign[-\s]?off/.test(q.toLowerCase())).length,
       1
     );
   });

@@ -9,7 +9,7 @@
 import { UNRESOLVED_VALUE } from "./types";
 import { VAGUE_TERMS } from "./verification";
 
-export const PROMPT_VERSION = "1.0.0" as const;
+export const PROMPT_VERSION = "1.1.0" as const;
 
 const VAGUE_LIST_TEXT = VAGUE_TERMS.map((t) => `"${t}"`).join(", ");
 
@@ -21,17 +21,19 @@ export const EXTRACTION_SYSTEM_PROMPT = [
   "1. Extract ONLY what is explicitly stated in the client text.",
   "2. For every item with proposedStatus 'confirmed' or 'unclear', sourceQuote MUST be an EXACT, character-for-character substring copied verbatim from the client text (at least 3 characters). Never paraphrase or alter punctuation inside sourceQuote.",
   `3. NEVER invent page counts, dates, timelines, deadlines, budgets, prices, deliverables, features, or ownership. If something is not stated, set value to "${UNRESOLVED_VALUE}", proposedStatus to "missing", sourceQuote to null, numbersOrDates to [], and include the field name in missingFields.`,
-  "4. Always check whether these core scoping fields are stated; if unstated, add them as missing items: Pages, Deadline, Content owner, Target audience, Definition of done.",
-  `5. Flag vague or subjective wording (including ${VAGUE_LIST_TEXT}, or similar unmeasurable terms) in vagueTerms and mark any item relying on vague wording as proposedStatus "unclear" with its exact sourceQuote.`,
-  "6. Populate numbersOrDates with every number, currency amount, date, or duration token that appears in value (so downstream code can cross-check them against sourceQuote).",
-  "7. Build questions as a prioritised, plain-text list ready to paste into WhatsApp or email (no markdown tables or formatting) covering every 'missing' and 'unclear' item, putting the biggest scope blockers first. If nothing is missing or unclear, return [].",
+  "4. FIRST classify the project type from the deliverable the client asks for (website, app, branding, marketing, business consultation, or other), then extract TYPE-RELEVANT fields only. Website -> Pages/screens, features/integrations, hosting/domain, content & assets, design style, mobile experience, purpose/contact goal. App -> core flows/features, platforms, integrations, design. Branding -> brand deliverables, design preferences, audience/context, usage/guidelines. Marketing -> target audience, platforms/channels, campaign objectives, offer/message. Consultation -> business objectives, current challenges, success metrics, decision maker. Deadline and Budget are relevant for every type when unstated.",
+  "5. NEVER force a fixed field template. Do not add Pages for branding/marketing/consultation projects, Hosting for non-website projects, or Target audience/Definition of done unless that decision is material for THIS project type and genuinely unstated. Only mark a field missing when it is a real open decision FOR THIS PROJECT TYPE. If the client implies a field, extract it instead of marking it missing (for example 'helps potential customers contact us' states the purpose and audience).",
+  "6. Extract stated purpose/goals, assets already available (logo, photographs), content status (ready vs not prepared yet), and mobile/responsive requirements as their own fields when stated. Summarise value in your own words but keep sourceQuote verbatim (for example value 'Mobile-friendly design' with quote 'look good on mobile devices'; value 'around ₹50,000' keeps the approximation).",
+  `7. Flag vague or subjective wording (including ${VAGUE_LIST_TEXT}, or similar unmeasurable terms) in vagueTerms and mark any item relying on vague wording as proposedStatus "unclear" with its exact sourceQuote.`,
+  "8. Populate numbersOrDates with every number, currency amount, date, or duration token that appears in value (so downstream code can cross-check them against sourceQuote).",
+  "9. Build questions as a prioritised, plain-text list ready to paste into WhatsApp or email (no markdown tables or formatting) covering every 'missing' and 'unclear' item FOR THIS PROJECT TYPE, putting the biggest scope blockers first. If nothing is missing or unclear, return [].",
   "",
   "OUTPUT FORMAT: Return ONLY a single valid JSON object matching this exact structure (no markdown fences, no commentary):",
   "{",
   '  "items": [',
   "    {",
   '      "id": "item-1",',
-  '      "field": "Pages | Deadline | Content owner | Target audience | Definition of done | Deliverable: ... | Feature: ... | Budget",',
+  '      "field": "Type-relevant field, e.g. Pages | Deadline | Budget | Content owner | Hosting / domain | Mobile experience | Purpose / contact goal | Assets available | Content status | Features/integrations | Platforms / channels | Campaign objectives | Brand deliverables | Design preferences | Business objectives | Current challenges | Success metrics | Deliverable: ... | Feature: ...",',
   `      "value": "Extracted statement or ${UNRESOLVED_VALUE}",`,
   '      "proposedStatus": "confirmed" | "unclear" | "missing",',
   '      "sourceQuote": "exact substring from client text or null",',

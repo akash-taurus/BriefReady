@@ -16,6 +16,7 @@
  */
 
 import { normalize } from "./normalize";
+import { detectProjectType, isIrrelevantMissingField } from "./projectType";
 import {
   UNRESOLVED_VALUE,
   type BriefItem,
@@ -278,12 +279,21 @@ export function verifyItem(item: RawBriefItem, originalText: string): BriefItem 
   return core;
 }
 
+const QUESTION_STOPWORDS = new Set([
+  "what", "should", "would", "could", "please", "mean", "means", "exactly",
+  "specifically", "confirm", "clarify", "details", "project", "website",
+  "site", "need", "have", "will", "with", "your", "does", "that", "this",
+  "from", "they", "them", "their", "about", "when", "which", "into", "more",
+  "than", "then", "also", "just", "much", "many",
+]);
+
 function buildFallbackQuestion(item: BriefItem): string {
   const fieldLabel = item.field.trim();
   const lower = fieldLabel.toLowerCase();
 
   if (item.status === "unclear" && item.sourceQuote) {
-    return `You mentioned "${item.sourceQuote}" — could you clarify what that specifically means for ${lower}?`;
+    const fieldPhrase = lower.replace(/^feature:\s*/, "");
+    return `You mentioned "${item.sourceQuote}" — could you clarify what that specifically means for ${fieldPhrase}?`;
   }
   if (lower.includes("page")) {
     return "How many pages or screens are included in scope?";
@@ -291,8 +301,20 @@ function buildFallbackQuestion(item: BriefItem): string {
   if (lower.includes("deadline") || lower.includes("timeline")) {
     return "What is the target deadline or launch date?";
   }
+  if (lower.includes("hosting") || lower.includes("domain")) {
+    return "Do you already have hosting and a domain name, or should we set those up?";
+  }
+  if (lower.includes("mobile")) {
+    return "What mobile experience do you expect — responsive layout, tap targets, or mobile-specific features?";
+  }
+  if (lower.includes("campaign")) {
+    return "What should the campaign achieve (leads, sales, awareness), and how will success be measured?";
+  }
+  if (lower.includes("brand deliverable") || lower.includes("deliverables")) {
+    return "Exactly which deliverables are included (for example logo, guidelines, stationery, or a social kit)?";
+  }
   if (lower.includes("content") || lower.includes("copy")) {
-    return "Who will provide the text, images, and brand assets?";
+    return "Who will prepare or provide the content, photos, and brand assets — and by when?";
   }
   if (lower.includes("audience")) {
     return "Who is the primary target audience for this project?";
@@ -302,6 +324,36 @@ function buildFallbackQuestion(item: BriefItem): string {
   }
   if (lower.includes("budget") || lower.includes("price")) {
     return "What is your expected budget range for this project?";
+  }
+  if (lower.includes("platform") || lower.includes("channel")) {
+    return "Which platforms or channels should this cover?";
+  }
+  if (lower.includes("success metric") || lower.includes("metric") || lower.includes("kpi")) {
+    return "How will we measure success — revenue, leads, conversion, or time saved?";
+  }
+  if (lower.includes("challenge") || lower.includes("problem")) {
+    return "What are the main current challenges we should address?";
+  }
+  if (lower.includes("objective") || lower.includes("purpose") || lower.includes("goal")) {
+    return "What should this primarily achieve — for example enquiries, sales, or explaining the business?";
+  }
+  if (lower.includes("decision maker") || lower.includes("stakeholder")) {
+    return "Who will make or approve the final decisions?";
+  }
+  if (lower.includes("integration")) {
+    return "Which third-party tools or integrations must this connect to?";
+  }
+  if (lower.includes("core flow") || lower.includes("core feature")) {
+    return "What are the core user flows or features for the first version?";
+  }
+  if (lower.includes("offer") || lower.includes("message")) {
+    return "What offer or message should this carry?";
+  }
+  if (lower.includes("guideline") || lower.includes("usage")) {
+    return "Do you need brand usage guidelines, or should we create them?";
+  }
+  if (lower.includes("design")) {
+    return "What design style, look, or references should we follow?";
   }
   return `Could you confirm the exact details for ${fieldLabel}?`;
 }
@@ -330,6 +382,16 @@ export function verify(
     verifyItem(item, originalText)
   );
 
+  // Context-aware policy: drop only *missing/unverified* items/fields that are
+  // irrelevant to this project type (e.g. Pages on a branding job). Stated
+  // facts (confirmed/unclear) are never removed.
+  const projectType = detectProjectType(originalText);
+  const isDropped = (item: BriefItem) =>
+    (item.status === "missing" || item.status === "unverified") &&
+    isIrrelevantMissingField(item.field, projectType);
+  const keptItems = verifiedItems.filter((item) => !isDropped(item));
+  const droppedFields = verifiedItems.filter(isDropped).map((i) => i.field);
+
   const vagueTerms: string[] = [];
   const seenVague = new Set<string>();
   for (const term of findVagueTerms(originalText)) {
@@ -345,20 +407,23 @@ export function verify(
   const missingFields: string[] = [];
   const seenMissing = new Set<string>();
   for (const field of extraction.missingFields) {
+    if (isIrrelevantMissingField(field, projectType)) continue;
     appendUnique(missingFields, field, seenMissing);
   }
-  for (const item of verifiedItems) {
+  for (const item of keptItems) {
     if (item.status === "missing" || item.status === "unverified") {
       appendUnique(missingFields, item.field, seenMissing);
     }
   }
 
-  const openItems = verifiedItems.filter((item) => item.status !== "confirmed");
+  const openItems = keptItems.filter((item) => item.status !== "confirmed");
   const questions: string[] = [];
   const seenQuestions = new Set<string>();
 
   if (openItems.length > 0 || missingFields.length > 0) {
     for (const q of extraction.questions) {
+      const nq = normalize(q);
+      if (droppedFields.some((f) => nq.includes(normalize(f)))) continue;
       appendUnique(questions, q, seenQuestions);
     }
 
@@ -377,6 +442,10 @@ export function verify(
         const nq = normalize(q);
         if (coreKeyword.length >= 4 && nq.includes(coreKeyword)) return true;
         if (normalizedQuote.length >= 3 && nq.includes(normalizedQuote)) return true;
+        const quoteWords = normalizedQuote
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length >= 4 && !QUESTION_STOPWORDS.has(w));
+        if (quoteWords.some((w) => nq.includes(w))) return true;
         if (
           normalizedField.includes("definition of done") &&
           (nq.includes("'done'") || nq.includes('"done"') || nq.includes("sign-off") || nq.includes("sign off"))
@@ -393,7 +462,7 @@ export function verify(
   }
 
   return {
-    items: verifiedItems,
+    items: keptItems,
     vagueTerms,
     missingFields,
     questions,
