@@ -40,7 +40,7 @@
 ## 3. Technical Details & Disclosures
 
 - **Stack:** Next.js (App Router), React, TypeScript, Zod, Vercel; UI styling via the `design-system/` tokens in `app/globals.css` (no Tailwind/shadcn runtime dependency in the shipped build).
-- **4-Step Pipeline:** `Raw Input → Context-aware Structured JSON Extraction (prompt v1.1.0; Groq openai/gpt-oss-120b → Gemini gemini-3.5-flash-lite → Heuristic) → Zod + Deterministic Quote Verification (R1–R5) → UI Render`.
+- **4-Step Pipeline:** `Raw Input → Context-aware Structured JSON Extraction (prompt v1.2.1; Groq openai/gpt-oss-120b → Gemini gemini-3.5-flash-lite → Heuristic) → Zod + Deterministic Quote Verification (R1–R6) → UI Render`.
 - **Key Decisions:** Next.js monolith (`D1`), multi-provider + offline heuristic fallback (`D2`), deterministic code verification (`D3`), `localStorage`-only persistence (`D4`), fail-closed `"To be confirmed"` downgrade (`D5`).
 - **Privacy & Security:** No server database or server-side storage of pasted text; API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`) strictly server-side; UI warns users to omit sensitive data; nothing is auto-sent to clients.
 

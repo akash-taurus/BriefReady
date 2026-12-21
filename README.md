@@ -30,7 +30,7 @@ Shipped in Round 2. API-level and unit verification evidence is recorded in [`do
 - [x] **Interactive Highlighting & Inline Editing:** Click items to locate quotes; edit any field or checklist item inline (tagged `"Edited by user"` without altering original quote evidence).
 - [x] **Copy-Ready Outputs:** Separate **Copy for WhatsApp / Email** (plain numbered questions) and **Copy Brief** actions.
 - [x] **Offline-Resilient Extraction:** `Groq → Gemini Flash → offline heuristic` fallback chain with `localStorage` draft persistence, mobile `375px` tab layout, and dark mode.
-- [x] **Context-aware fields:** Project type (website/app/branding/marketing/consultation) drives which fields are extracted/asked — no fixed generic template (prompt v1.1.0).
+- [x] **Context-aware fields:** Project type (website/app/branding/marketing/consultation) drives which fields are extracted/asked — no fixed generic template (prompt v1.2.1).
 
 ---
 
@@ -42,7 +42,7 @@ Shipped in Round 2. API-level and unit verification evidence is recorded in [`do
 Raw Input (Browser)
   └─► 1. Structured JSON Extraction: POST /api/extract (context-aware by project type, prompt v1.2.1; Groq GPT-OSS 120B → Gemini Flash → Heuristic)
         └─► 2. Schema Gate: Zod validation (lib/types.ts)
-              └─► 3. Deterministic Quote Verification: verify() rules R1–R5 (code, not prompt)
+              └─► 3. Deterministic Quote Verification: verify() rules R1–R6 (code, not prompt)
                     └─► 4. UI Render: Verified BriefItem[] + prioritised client questions
 ```
 
@@ -106,7 +106,7 @@ npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
 ## Disclosures
 
 - **Frameworks & Libraries:** Next.js (App Router), React, TypeScript, Zod, Vitest + tsx (tests). UI styling uses the `design-system/` tokens directly in `app/globals.css` (no Tailwind/shadcn runtime dependency in the shipped build).
-- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary — verified live in production function logs) and Google Gemini (`gemini-3.5-flash-lite` default, fallback configured in production env; forced-fallback live proof pending the local test in `docs/QA_TEST_LOG.md` §6), plus a deterministic offline heuristic extractor. Extraction prompt v1.2.1 (context-aware by project type, with certainty calibration: tentative/approximate/inferred items are never Confirmed).
+- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary — verified live in production function logs) and Google Gemini (`gemini-3.5-flash-lite` default, fallback configured in production env; live Groq `429` → Gemini fallback observed in production logs on 21 Dec 2026), plus a deterministic offline heuristic extractor. Extraction prompt v1.2.1 (context-aware by project type, with certainty calibration: tentative/approximate/inferred items are never Confirmed).
 - **Hosting:** Vercel.
 - **AI Coding Tools:** AI coding assistants were used during development for scaffolding, documentation, and test generation; all verification logic and QA results are validated against deterministic tests and live deployed behaviour.
 
@@ -118,7 +118,7 @@ npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
 2. **Heuristic fallback is narrower than LLM extraction:** When both AI providers are unavailable, the offline heuristic catches common patterns and vague terms but has lower recall on complex phrasing.
 3. **Single-device `localStorage`:** Drafts persist in the current browser only and do not sync across devices.
 4. **External API transit:** Full LLM extraction requires outbound server-to-API connectivity and valid keys.
-5. **Gemini fallback proof:** Groq is verified live in production; the Gemini fallback path is unit-tested (forced-fail) but its live forced-fallback run is tracked as `NEEDS_MANUAL_CHECK` in `docs/QA_TEST_LOG.md` §6.
+5. **Gemini fallback proof:** Production logs on 21 Dec 2026 recorded Groq `429` falling through to Gemini. See `docs/QA_TEST_LOG.md` §6.
 
 ---
 

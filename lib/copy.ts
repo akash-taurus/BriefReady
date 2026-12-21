@@ -118,9 +118,36 @@ export function buildPrioritisedQuestions(
         item.status === "unverified")
   );
   if (!hasEditedUnresolved && apiQuestions.length > 0) {
-    return Array.from(
+    const unique = Array.from(
       new Set(apiQuestions.map((q) => q.trim()).filter(Boolean))
     );
+    const seenTopics = new Set<string>();
+    return unique.filter((question) => {
+      const normalized = question.toLowerCase();
+      const topic = /\b(content|copy|assets?|photos?|images?|logo)\b/.test(normalized)
+        ? "content"
+        : /\b(mobile|responsive)\b/.test(normalized)
+          ? "mobile"
+          : /\b(deadline|timeline|launch)\b/.test(normalized)
+            ? "deadline"
+            : /\b(budget|price|cost)\b/.test(normalized)
+              ? "budget"
+              : /\b(hosting|domain)\b/.test(normalized)
+                ? "hosting"
+                : /\b(pages?|screens?)\b/.test(normalized)
+                  ? "pages"
+                  : /\b(design|style)\b/.test(normalized)
+                    ? "design"
+                    : /\b(purpose|goals?|objectives?)\b/.test(normalized)
+                      ? "purpose"
+                      : /\b(features?|integrations?)\b/.test(normalized)
+                        ? "features"
+                        : null;
+      if (!topic) return true;
+      if (seenTopics.has(topic)) return false;
+      seenTopics.add(topic);
+      return true;
+    });
   }
 
   // Recompute cleanly after edits: Missing/Unverified first, then Unclear.

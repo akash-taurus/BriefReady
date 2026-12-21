@@ -217,6 +217,7 @@ export function BriefReadyApp() {
     setValidationError(null);
     setApiError(null);
     clearDraft();
+    setPhase("input");
   };
 
   const handleUpdateItemValue = (id: string, nextValue: string) => {
