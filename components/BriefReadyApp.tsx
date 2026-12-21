@@ -5,6 +5,8 @@ import {
   UI_COPY,
   buildDefaultChecklist,
   buildPrioritisedQuestions,
+  formatBriefForCopy,
+  formatQuestionsForCopy,
   type ChecklistItem,
 } from "@/lib/copy";
 import {
@@ -19,12 +21,19 @@ import {
   CLIENT_MIN_INPUT_CHARS,
   InputPanel,
 } from "./InputPanel";
-import { QuestionsPanel } from "./QuestionsPanel";
-import { SplitReview } from "./SplitReview";
+import { SplitReview, type ReviewTab } from "./SplitReview";
 import { EditedTag, StatusBadge } from "./StatusBadge";
 import { ThemeToggle } from "./ThemeToggle";
 
 type Phase = "input" | "processing" | "review";
+
+const WORKFLOW_STEPS = [
+  { num: 1, label: "Paste" },
+  { num: 2, label: "Extract" },
+  { num: 3, label: "Verify" },
+  { num: 4, label: "Edit" },
+  { num: 5, label: "Copy" },
+] as const;
 
 function isValidExtractResponse(data: unknown): data is ExtractResponse {
   if (!data || typeof data !== "object") return false;
@@ -41,9 +50,35 @@ function isValidExtractResponse(data: unknown): data is ExtractResponse {
   );
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback.
+    }
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function BriefReadyApp() {
   const [phase, setPhase] = useState<Phase>("input");
   const [processingStep, setProcessingStep] = useState<1 | 2>(1);
+  const [rightTab, setRightTab] = useState<ReviewTab>("audit");
 
   const [originalText, setOriginalText] = useState("");
   const [items, setItems] = useState<BriefItem[]>([]);
@@ -55,9 +90,17 @@ export function BriefReadyApp() {
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<"questions" | "brief" | null>(
+    null
+  );
+  const [savedFlash, setSavedFlash] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
   const verifyTimerRef = useRef<number | null>(null);
+  const extractTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const savedFlashTimerRef = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // Restore saved browser draft safely on mount (bad shape -> clean input state).
   useEffect(() => {
@@ -75,9 +118,19 @@ export function BriefReadyApp() {
     setHydrated(true);
 
     return () => {
+      if (extractTimerRef.current !== null) {
+        window.clearTimeout(extractTimerRef.current);
+      }
       if (verifyTimerRef.current !== null) {
         window.clearTimeout(verifyTimerRef.current);
       }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      if (savedFlashTimerRef.current !== null) {
+        window.clearTimeout(savedFlashTimerRef.current);
+      }
+      abortRef.current?.abort();
     };
   }, []);
 
@@ -96,6 +149,13 @@ export function BriefReadyApp() {
     });
     if (ok) {
       setSavedAt(now);
+      setSavedFlash(true);
+      if (savedFlashTimerRef.current !== null) {
+        window.clearTimeout(savedFlashTimerRef.current);
+      }
+      savedFlashTimerRef.current = window.setTimeout(() => {
+        setSavedFlash(false);
+      }, 1400);
     }
   }, [
     hydrated,
@@ -113,19 +173,12 @@ export function BriefReadyApp() {
     [items, apiQuestions]
   );
 
-  const counts = useMemo(() => {
-    let confirmed = 0;
-    let unclear = 0;
-    let missing = 0;
-    let edited = 0;
-    for (const item of items) {
-      if (item.status === "confirmed") confirmed += 1;
-      else if (item.status === "unclear") unclear += 1;
-      else missing += 1;
-      if (item.editedByUser) edited += 1;
-    }
-    return { confirmed, unclear, missing, edited };
-  }, [items]);
+  const activeStepNumber = useMemo(() => {
+    if (phase === "input") return 1;
+    if (phase === "processing") return processingStep === 1 ? 2 : 3;
+    if (rightTab === "questions" || copiedTarget !== null) return 5;
+    return 4;
+  }, [phase, processingStep, rightTab, copiedTarget]);
 
   const handleAnalyze = async () => {
     setValidationError(null);
@@ -139,19 +192,24 @@ export function BriefReadyApp() {
     }
 
     if (originalText.length > CLIENT_MAX_INPUT_CHARS) {
-      // Guard oversized input client-side while preserving textarea text.
       setValidationError(UI_COPY.tooLong);
       return;
     }
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setPhase("processing");
     setProcessingStep(1);
+    const extractStartedAt = Date.now();
 
     try {
       const response = await fetch("/api/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ originalText }),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -170,40 +228,69 @@ export function BriefReadyApp() {
         return;
       }
 
-      // Move to step 2 (Verifying…) before rendering any extracted items.
-      setProcessingStep(2);
-
       const data: unknown = await response.json();
+      if (controller.signal.aborted) return;
+
       if (!isValidExtractResponse(data)) {
         setApiError(UI_COPY.retryBanner);
         setPhase("input");
         return;
       }
 
-      // Brief deliberate step transition so Extracting -> Verifying is perceivable.
       const reduceMotion =
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      // Ensure Step 1 (Extract) remains readable long enough for the user to see it.
+      const remainingExtractMs = reduceMotion
+        ? 0
+        : Math.max(0, 650 - (Date.now() - extractStartedAt));
+      if (remainingExtractMs > 0) {
+        await new Promise<void>((resolve) => {
+          extractTimerRef.current = window.setTimeout(resolve, remainingExtractMs);
+        });
+      }
+      if (controller.signal.aborted) return;
+
+      // Move to Step 2 (Verify) and hold briefly so verification is clearly visible.
+      setProcessingStep(2);
 
       await new Promise<void>((resolve) => {
         if (reduceMotion) {
           resolve();
           return;
         }
-        verifyTimerRef.current = window.setTimeout(resolve, 180);
+        verifyTimerRef.current = window.setTimeout(resolve, 850);
       });
+
+      if (controller.signal.aborted) return;
 
       setItems(data.items);
       setVagueTerms(data.vagueTerms);
       setMissingFields(data.missingFields);
       setApiQuestions(data.questions);
       setChecklist(buildDefaultChecklist(data.items));
+      setRightTab("audit");
       setPhase("review");
     } catch {
+      if (controller.signal.aborted) return;
       // Network/offline error: preserve textarea text and show retry banner.
       setApiError(UI_COPY.retryBanner);
       setPhase("input");
     }
+  };
+
+  const handleCancelProcessing = () => {
+    abortRef.current?.abort();
+    if (extractTimerRef.current !== null) {
+      window.clearTimeout(extractTimerRef.current);
+      extractTimerRef.current = null;
+    }
+    if (verifyTimerRef.current !== null) {
+      window.clearTimeout(verifyTimerRef.current);
+      verifyTimerRef.current = null;
+    }
+    setPhase("input");
   };
 
   const handleClear = () => {
@@ -216,6 +303,8 @@ export function BriefReadyApp() {
     setSavedAt(null);
     setValidationError(null);
     setApiError(null);
+    setCopiedTarget(null);
+    setRightTab("audit");
     clearDraft();
     setPhase("input");
   };
@@ -283,56 +372,113 @@ export function BriefReadyApp() {
     if (apiError) setApiError(null);
   };
 
-  return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="brand-group">
-          <div className="brand-row">
-            <h1 className="brand-title">BriefReady</h1>
-            <p className="brand-flow">
-              Paste → Extract → Verify → Review/Edit → Copy
-            </p>
-          </div>
-          <div className="exhibit-rule" aria-hidden="true" />
-          <p className="brand-sub">
-            Turn vague client messages into evidence-grounded project briefs — every claim backed by a verbatim quote or left as “To be confirmed”.
-          </p>
-        </div>
+  const handleCopy = async (target: "questions" | "brief") => {
+    const text =
+      target === "questions"
+        ? formatQuestionsForCopy(prioritisedQuestions)
+        : formatBriefForCopy({ originalText, items, checklist });
+    const ok = await copyTextToClipboard(text);
+    if (!ok) return;
+    setCopiedTarget(target);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedTarget(null);
+    }, 2000);
+  };
 
-        <div className="header-actions">
-          {phase === "review" && (
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => setPhase("input")}
+  return (
+    <div className={`app-shell${phase === "review" ? " review-shell" : ""}`}>
+      <header className="top-nav">
+        <div className="top-nav-inner">
+          <div className="brand-lockup">
+            <svg
+              className="brand-icon"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              Edit request
-            </button>
-          )}
-          <ThemeToggle />
+              <path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8L14 2.5Z" />
+              <path d="M14 2.5V8h5.5" />
+              <path d="m9 14.5 2 2 4.25-4.5" />
+            </svg>
+            <span className="brand-name">BriefReady</span>
+            <span className="version-pill">BETA</span>
+          </div>
+
+          <nav className="stepper-pill" aria-label="Workflow steps">
+            {WORKFLOW_STEPS.map((step, idx) => {
+              const isCompleted = step.num < activeStepNumber;
+              const isActive = step.num === activeStepNumber;
+              return (
+                <div key={step.num} className="stepper-segment">
+                  {idx > 0 && (
+                    <span className="stepper-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <span
+                    className={`stepper-item${isActive ? " active" : ""}${
+                      isCompleted ? " done" : ""
+                    }`}
+                    aria-current={isActive ? "step" : undefined}
+                  >
+                    {isCompleted ? (
+                      <svg
+                        className="step-check"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                      </svg>
+                    ) : (
+                      <span className="step-num">{step.num}</span>
+                    )}
+                    <span>{step.label}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </nav>
+
+          <div className="nav-actions">
+            {phase === "review" && (
+              <button
+                type="button"
+                className="nav-btn"
+                onClick={handleClear}
+              >
+                + New
+              </button>
+            )}
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
-      <div className="legend-bar" aria-label="Status legend">
-        <StatusBadge status="confirmed" />
-        <StatusBadge status="unclear" />
-        <StatusBadge status="missing" />
-        <StatusBadge status="unverified" />
-        <EditedTag />
-        {phase === "review" && savedAt && (
-          <span className="legend-note">
-            Saved locally in browser
-          </span>
-        )}
-      </div>
-
-      <main id="main-content">
+      <main
+        id="main-content"
+        className={phase === "review" ? "main-review" : "main-centered"}
+      >
         {phase === "input" || phase === "processing" ? (
           <InputPanel
             value={originalText}
             onChange={handleTextChange}
             onAnalyze={handleAnalyze}
             onRetry={handleAnalyze}
+            onCancel={handleCancelProcessing}
             onClear={handleClear}
             phase={phase}
             processingStep={processingStep}
@@ -342,62 +488,152 @@ export function BriefReadyApp() {
             onReturnToReview={() => setPhase("review")}
           />
         ) : (
-          <>
-            <div className="review-toolbar">
-              <div className="summary-counts" aria-label="Scope summary">
-                <span className="summary-chip">
-                  ✓ {counts.confirmed} Confirmed
-                </span>
-                <span className="summary-chip">
-                  ⚠ {counts.unclear} Unclear
-                </span>
-                <span className="summary-chip">
-                  ? {counts.missing} To be confirmed
-                </span>
-                {counts.edited > 0 && (
-                  <span className="summary-chip">
-                    {counts.edited} Edited
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={handleClear}
-              >
-                Start fresh
-              </button>
-            </div>
-
-            <SplitReview
-              originalText={originalText}
-              items={items}
-              vagueTerms={vagueTerms}
-              checklist={checklist}
-              onUpdateItemValue={handleUpdateItemValue}
-              onAddItem={handleAddItem}
-              onToggleChecklist={handleToggleChecklist}
-              onUpdateChecklistLabel={handleUpdateChecklistLabel}
-              onAddChecklist={handleAddChecklist}
-              onRemoveChecklist={handleRemoveChecklist}
-            />
-
-            <QuestionsPanel
-              originalText={originalText}
-              items={items}
-              checklist={checklist}
-              questions={prioritisedQuestions}
-            />
-          </>
+          <SplitReview
+            originalText={originalText}
+            items={items}
+            vagueTerms={vagueTerms}
+            checklist={checklist}
+            questions={prioritisedQuestions}
+            rightTab={rightTab}
+            onRightTabChange={setRightTab}
+            onEditRequest={() => setPhase("input")}
+            onUpdateItemValue={handleUpdateItemValue}
+            onAddItem={handleAddItem}
+            onToggleChecklist={handleToggleChecklist}
+            onUpdateChecklistLabel={handleUpdateChecklistLabel}
+            onAddChecklist={handleAddChecklist}
+            onRemoveChecklist={handleRemoveChecklist}
+          />
         )}
       </main>
 
+      {phase === "review" && (
+        <div className="sticky-action-bar">
+          <div className="sticky-action-inner">
+            <div className="sticky-status" role="status" aria-live="polite">
+              {copiedTarget ? (
+                <span className="toast-copied">
+                  <svg
+                    className="badge-icon"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                  <span>Copied to clipboard</span>
+                </span>
+              ) : (
+                <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
+                  <span className="live-dot" aria-hidden="true" />
+                  <span>
+                    {savedAt ? "Draft saved locally" : "Browser-only draft"}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div className="sticky-buttons">
+              <button
+                type="button"
+                className="btn-outline-md"
+                onClick={() => handleCopy("brief")}
+              >
+                {copiedTarget === "brief" ? (
+                  <svg
+                    className="btn-icon copied-check"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                ) : (
+                  <svg
+                    className="btn-icon"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                    <path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
+                  </svg>
+                )}
+                <span>{copiedTarget === "brief" ? "Copied" : "Copy Brief"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn-solid-md"
+                onClick={() => handleCopy("questions")}
+              >
+                {copiedTarget === "questions" ? (
+                  <svg
+                    className="btn-icon copied-check"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                ) : (
+                  <svg
+                    className="btn-icon"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                    <path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
+                  </svg>
+                )}
+                <span className="label-desktop">
+                  {copiedTarget === "questions"
+                    ? "Copied"
+                    : "Copy for WhatsApp / Email"}
+                </span>
+                <span className="label-mobile">
+                  {copiedTarget === "questions"
+                    ? "Copied"
+                    : "Copy for WhatsApp"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <footer className="app-footer">
-        <span>
-          A matching quote proves the words exist verbatim in the message — review the meaning alongside each quote.
-        </span>
-        <span>Browser-only drafts · No sign-in required</span>
+        <div className="footer-legend" aria-label="Status legend">
+          <StatusBadge status="confirmed" />
+          <StatusBadge status="unclear" />
+          <StatusBadge status="missing" />
+          <StatusBadge status="unverified" />
+          <EditedTag />
+        </div>
+        <p className="footer-note">
+          Quotes prove verbatim words — review meaning alongside each quote ·
+          Browser-only drafts · No sign-in required
+        </p>
       </footer>
     </div>
   );
