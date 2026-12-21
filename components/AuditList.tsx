@@ -33,7 +33,7 @@ export function AuditList({
     (item) => item.status === "missing" || item.status === "unverified"
   );
 
-  const renderCard = (item: BriefItem) => {
+  const renderCard = (item: BriefItem, staggerIndex = 0) => {
     const isActive = activeId === item.id;
     const isPeek = peekId === item.id && !isActive;
     const isPulse = pulseId === item.id;
@@ -49,6 +49,7 @@ export function AuditList({
         }}
         data-item-id={item.id}
         tabIndex={0}
+        style={{ animationDelay: `${Math.min(staggerIndex, 6) * 45}ms` }}
         className={`audit-card${isActive ? " active" : ""}${
           isPeek ? " peek" : ""
         }${isPulse ? " pulse" : ""}`}
@@ -129,7 +130,7 @@ export function AuditList({
       {confirmed.length === 0 ? (
         <p className="group-empty">None.</p>
       ) : (
-        confirmed.map(renderCard)
+        confirmed.map((item, i) => renderCard(item, i))
       )}
 
       <h2 className="group-header" id="group-unclear">
@@ -140,7 +141,7 @@ export function AuditList({
       {unclear.length === 0 ? (
         <p className="group-empty">None.</p>
       ) : (
-        unclear.map(renderCard)
+        unclear.map((item, i) => renderCard(item, confirmed.length + i))
       )}
 
       <h2 className="group-header" id="group-missing">
@@ -152,7 +153,7 @@ export function AuditList({
       {unresolved.length === 0 ? (
         <p className="group-empty">None.</p>
       ) : (
-        unresolved.map(renderCard)
+        unresolved.map((item, i) => renderCard(item, confirmed.length + unclear.length + i))
       )}
     </div>
   );
