@@ -138,7 +138,7 @@ export function buildPrioritisedQuestions(
                   ? "pages"
                   : /\b(design|style)\b/.test(normalized)
                     ? "design"
-                    : /\b(purpose|goals?|objectives?)\b/.test(normalized)
+                    : /\b(purpose|goals?|objectives?|achieve)\b/.test(normalized)
                       ? "purpose"
                       : /\b(features?|integrations?)\b/.test(normalized)
                         ? "features"

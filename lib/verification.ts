@@ -446,12 +446,264 @@ function findOriginalTermQuote(originalText: string, term: string): string | nul
 
 function termAlreadyCited(items: BriefItem[], termQuote: string): boolean {
   const normalizedTerm = normalize(termQuote);
+  // A Confirmed card must not hide a vague word. Only an Unclear citation
+  // counts as already surfaced for the audit.
   return items.some(
     (item) =>
-      (item.status === "unclear" || item.status === "confirmed") &&
+      item.status === "unclear" &&
       item.sourceQuote != null &&
       normalize(item.sourceQuote).includes(normalizedTerm),
   );
+}
+
+/** Digits, dates, or operational scope words keep a concrete field Confirmed. */
+const CONCRETE_SCOPE_CUE =
+  /\d|\b(?:mobile|responsive|pages?|screens?|deadline|hosting|domain|contact form|newsletter)\b/i;
+
+/**
+ * Core R4 checks item.value only. Providers often paraphrase the value and
+ * leave the vague wording only in the quote, which would otherwise Confirm
+ * a claim such as "Need a nice portfolio site".
+ */
+function downgradeVagueConfirmedQuotes(items: BriefItem[]): BriefItem[] {
+  return items.map((item) => {
+    if (
+      item.status !== "confirmed" ||
+      !item.sourceQuote ||
+      !VAGUE_TERM_REGEX.test(item.sourceQuote)
+    ) {
+      return item;
+    }
+    if (CONCRETE_SCOPE_CUE.test(item.sourceQuote)) {
+      return item;
+    }
+    return { ...item, status: "unclear" };
+  });
+}
+
+const BUDGET_AMOUNT_PATTERN =
+  /(?:\$|€|£|₹|\b(?:usd|eur|gbp|inr|rs\.?)\b|\d)/i;
+
+function recoverStatedBudget(
+  items: BriefItem[],
+  originalText: string,
+): BriefItem[] {
+  const match = originalText.match(/\bbudget\b[^.!?\n]{0,60}/i);
+  if (!match) return items;
+  const quote = match[0].trim();
+  if (quote.length < 3) return items;
+
+  const existing = items.find((item) => /budget|price|cost/i.test(item.field));
+  if (existing?.status === "confirmed" && existing.sourceQuote) return items;
+
+  const verified = verifyItem(
+    {
+      id: existing?.id ?? "budget-stated",
+      field: existing?.field ?? "Budget",
+      value: quote,
+      proposedStatus: "unclear",
+      sourceQuote: quote,
+      numbersOrDates: [],
+    },
+    originalText,
+  );
+  const recovered: BriefItem =
+    verified.status === "unverified" || BUDGET_AMOUNT_PATTERN.test(quote)
+      ? verified
+      : {
+          ...verified,
+          value: quote,
+          status: "unclear",
+          sourceQuote: quote,
+        };
+
+  if (!existing) return [...items, recovered];
+  return items.map((item) => (item === existing ? recovered : item));
+}
+
+function recoverStatedDeadline(
+  items: BriefItem[],
+  originalText: string,
+): BriefItem[] {
+  const match = originalText.match(
+    /\b(?:target\s+)?(?:launch\s+)?deadline\s+is\s+[^.!?\n]+/i,
+  );
+  if (!match) return items;
+  const quote = match[0].trim();
+  const existing = items.find((item) => /deadline|timeline|launch/i.test(item.field));
+  const statedDate = quote.match(
+    /\b\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?\b/i,
+  )?.[0];
+  if (
+    existing?.status === "confirmed" &&
+    existing.sourceQuote &&
+    statedDate &&
+    normalize(existing.sourceQuote).includes(normalize(statedDate))
+  ) {
+    return items;
+  }
+
+  const recovered = verifyItem(
+    {
+      id: existing?.id ?? "deadline-stated",
+      field: existing?.field ?? "Deadline",
+      value: quote,
+      proposedStatus: "confirmed",
+      sourceQuote: quote,
+      numbersOrDates: [],
+    },
+    originalText,
+  );
+  if (recovered.status !== "confirmed" && recovered.status !== "unclear") {
+    return items;
+  }
+  if (!existing) return [...items, recovered];
+  return items.map((item) =>
+    /deadline|timeline|launch/i.test(item.field) ? recovered : item,
+  );
+}
+
+function recoverStatedContentOwner(
+  items: BriefItem[],
+  originalText: string,
+): BriefItem[] {
+  if (
+    items.some(
+      (item) =>
+        /content owner|content status|content\s*&\s*assets/i.test(item.field) &&
+        (item.status === "confirmed" || item.status === "unclear") &&
+        item.sourceQuote,
+    )
+  ) {
+    return items;
+  }
+
+  const match = originalText.match(
+    /\b(?:[\w]+(?:\s+[\w]+){0,6}\s+will\s+(?:provide|send|share)\s+[^.!?\n]{0,80}(?:copy|content|text|images|photos|assets|brand))/i,
+  );
+  if (!match) return items;
+  const quote = match[0].trim();
+  const existing = items.find((item) => /content owner/i.test(item.field));
+  const recovered = verifyItem(
+    {
+      id: existing?.id ?? "content-owner-stated",
+      field: existing?.field ?? "Content owner",
+      value: quote,
+      proposedStatus: "confirmed",
+      sourceQuote: quote,
+      numbersOrDates: [],
+    },
+    originalText,
+  );
+  if (recovered.status !== "confirmed" && recovered.status !== "unclear") {
+    return items;
+  }
+  if (!existing) return [...items, recovered];
+  return items.map((item) =>
+    /content owner/i.test(item.field) ? recovered : item,
+  );
+}
+
+function recoverStatedDefinitionOfDone(
+  items: BriefItem[],
+  originalText: string,
+): BriefItem[] {
+  if (
+    items.some(
+      (item) =>
+        /definition of done/i.test(item.field) &&
+        item.status === "confirmed" &&
+        item.sourceQuote,
+    )
+  ) {
+    return items;
+  }
+
+  const match = originalText.match(/\bdefinition of done\s*:\s*[^.!?\n]+/i);
+  if (!match) return items;
+  const quote = match[0].trim();
+  const value = quote.replace(/^definition of done\s*:\s*/i, "").trim() || quote;
+  const existing = items.find((item) => /definition of done/i.test(item.field));
+  const recovered = verifyItem(
+    {
+      id: existing?.id ?? "dod-stated",
+      field: "Definition of done",
+      value,
+      proposedStatus: "confirmed",
+      sourceQuote: quote,
+      numbersOrDates: [],
+    },
+    originalText,
+  );
+  if (recovered.status !== "confirmed") return items;
+  if (!existing) return [...items, recovered];
+  return items.map((item) =>
+    /definition of done/i.test(item.field) ? recovered : item,
+  );
+}
+
+function isOptionalPolishField(field: string): boolean {
+  const lower = field.toLowerCase().trim();
+  return (
+    lower === "budget" ||
+    lower === "design style" ||
+    lower === "design preferences" ||
+    /^purpose\b/.test(lower) ||
+    /contact\s+goal/.test(lower)
+  );
+}
+
+function polishTopicMentioned(originalText: string, field: string): boolean {
+  const text = originalText.toLowerCase();
+  const lower = field.toLowerCase();
+  if (/budget|price|cost/.test(lower)) {
+    return /\b(budget|price|cost|rupees?|dollars?)\b|[$€£₹]/.test(text);
+  }
+  if (/design/.test(lower)) {
+    return /\b(design|style|look and feel|brand guidelines|figma)\b/.test(text);
+  }
+  if (/purpose|contact\s+goal/.test(lower)) {
+    return /\b(purpose|goals?|objectives?|enquir(?:y|ies)|inquir(?:y|ies)|lead generation)\b/.test(
+      text,
+    );
+  }
+  return true;
+}
+
+/**
+ * A fully specified request can still attract unstated polish questions
+ * (budget, design, purpose). If nothing else is open and the client never
+ * mentioned those topics, keep the zero-gap path quiet.
+ */
+function dropUnstatedPolishIfComplete(
+  items: BriefItem[],
+  originalText: string,
+  vagueTerms: readonly string[],
+): { items: BriefItem[]; droppedFields: string[] } {
+  if (vagueTerms.length > 0) return { items, droppedFields: [] };
+  if (items.some((item) => item.status === "unclear" || item.status === "unverified")) {
+    return { items, droppedFields: [] };
+  }
+  if (!items.some((item) => item.status === "confirmed")) {
+    return { items, droppedFields: [] };
+  }
+
+  const missing = items.filter((item) => item.status === "missing");
+  if (
+    missing.length === 0 ||
+    !missing.every(
+      (item) =>
+        isOptionalPolishField(item.field) &&
+        !polishTopicMentioned(originalText, item.field),
+    )
+  ) {
+    return { items, droppedFields: [] };
+  }
+
+  return {
+    items: items.filter((item) => item.status !== "missing"),
+    droppedFields: missing.map((item) => item.field),
+  };
 }
 
 /**
@@ -493,7 +745,7 @@ function questionTopic(question: string): string | null {
   if (/\b(hosting|domain)\b/.test(normalized)) return "hosting";
   if (/\b(pages?|screens?)\b/.test(normalized)) return "pages";
   if (/\b(design|style)\b/.test(normalized)) return "design";
-  if (/\b(purpose|goals?|objectives?)\b/.test(normalized)) return "purpose";
+  if (/\b(purpose|goals?|objectives?|achieve)\b/.test(normalized)) return "purpose";
   if (/\b(features?|integrations?)\b/.test(normalized)) return "features";
   return null;
 }
@@ -598,8 +850,8 @@ export function verify(
   originalText: string
 ): ExtractResponse {
   const normalizedOriginal = normalize(originalText);
-  const verifiedItems = extraction.items.map((item) =>
-    verifyItem(item, originalText)
+  const verifiedItems = downgradeVagueConfirmedQuotes(
+    extraction.items.map((item) => verifyItem(item, originalText)),
   );
 
   // Context-aware policy: drop only *missing/unverified* items/fields that are
@@ -634,12 +886,33 @@ export function verify(
     }
   }
 
-  const resolvedItems = ensureMissingAuditItems(
-    promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
-    extraction.missingFields,
-    projectType,
-    hasStatedAudienceOrPurpose,
+  const recoveredItems = recoverStatedDefinitionOfDone(
+    recoverStatedContentOwner(
+      recoverStatedDeadline(
+        recoverStatedBudget(
+          ensureMissingAuditItems(
+            promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
+            extraction.missingFields,
+            projectType,
+            hasStatedAudienceOrPurpose,
+          ),
+          originalText,
+        ),
+        originalText,
+      ),
+      originalText,
+    ),
+    originalText,
   );
+  const polishDrop = dropUnstatedPolishIfComplete(
+    recoveredItems,
+    originalText,
+    vagueTerms,
+  );
+  const resolvedItems = polishDrop.items;
+  for (const field of polishDrop.droppedFields) {
+    if (!droppedFields.includes(field)) droppedFields.push(field);
+  }
 
   const missingFields: string[] = [];
   const seenMissing = new Set<string>();
@@ -647,7 +920,15 @@ export function verify(
     if (
       isIrrelevantMissingField(field, projectType) ||
       isGenericMissingField(field, projectType) ||
-      (hasStatedAudienceOrPurpose && /target\s+audience/i.test(field))
+      (hasStatedAudienceOrPurpose && /target\s+audience/i.test(field)) ||
+      polishDrop.droppedFields.some(
+        (dropped) => normalize(dropped) === normalize(field),
+      ) ||
+      resolvedItems.some(
+        (item) =>
+          item.status === "confirmed" &&
+          fieldTopic(item.field) === fieldTopic(field),
+      )
     ) continue;
     appendUnique(missingFields, field, seenMissing);
   }
@@ -662,9 +943,14 @@ export function verify(
   const seenQuestions = new Set<string>();
 
   if (openItems.length > 0 || missingFields.length > 0) {
+    const droppedTopics = new Set(
+      droppedFields.map((field) => fieldTopic(field)).filter((topic) => topic.length > 0),
+    );
     for (const q of extraction.questions) {
       const nq = normalize(q);
       if (droppedFields.some((f) => nq.includes(normalize(f)))) continue;
+      const topic = questionTopic(q);
+      if (topic && droppedTopics.has(topic)) continue;
       appendUnique(questions, q, seenQuestions);
     }
 

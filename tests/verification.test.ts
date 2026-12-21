@@ -426,6 +426,146 @@ describe("verify() — full response integrity", () => {
     assert.equal(stated.status, "confirmed");
   });
 
+  it("downgrades a confirmed purpose quote that still contains a vague term", () => {
+    const text =
+      "Need a nice portfolio site for my interior design studio. Simple layout, photo gallery, and a WhatsApp chat button. Need it soon, budget is tight.";
+    const extraction: ExtractionResult = {
+      items: [
+        makeItem({
+          id: "1",
+          field: "Purpose / contact goal",
+          value: "Portfolio site for interior design studio",
+          proposedStatus: "confirmed",
+          sourceQuote: "Need a nice portfolio site for my interior design studio",
+        }),
+        makeItem({
+          id: "2",
+          field: "Budget",
+          value: UNRESOLVED_VALUE,
+          proposedStatus: "missing",
+          sourceQuote: null,
+        }),
+      ],
+      vagueTerms: ["nice", "simple", "soon"],
+      missingFields: ["Budget"],
+      questions: ["What is your budget range for this project?"],
+    };
+
+    const verified = verify(extraction, text);
+    assert.equal(
+      verified.items.find((item) => item.field === "Purpose / contact goal")?.status,
+      "unclear",
+    );
+    assert.ok(
+      verified.items.some(
+        (item) =>
+          item.status === "unclear" &&
+          item.sourceQuote?.toLowerCase().includes("nice"),
+      ),
+    );
+    const budget = verified.items.find((item) => item.field === "Budget");
+    assert.equal(budget?.status, "unclear");
+    assert.match(budget?.sourceQuote ?? "", /budget is tight/i);
+  });
+
+  it("recovers a stated definition of done and clears unstated polish on a complete request", () => {
+    const text =
+      "We need a 5-page marketing website (Home, About, Services, Case Studies, Contact) with a contact form and newsletter signup form. All 5 pages must be mobile-responsive and deployed to Vercel. Our marketing lead Priya Sharma will provide all final text copy and brand images by 10 June 2026. Target launch deadline is 30 June 2026. Definition of done: all 5 pages live on our custom domain with working form submissions tested.";
+    const extraction: ExtractionResult = {
+      items: [
+        makeItem({
+          id: "1",
+          field: "Pages",
+          value: "5-page marketing website",
+          proposedStatus: "confirmed",
+          sourceQuote: "5-page marketing website",
+          numbersOrDates: ["5"],
+        }),
+        makeItem({
+          id: "2",
+          field: "Deadline",
+          value: "30 June 2026",
+          proposedStatus: "confirmed",
+          sourceQuote: "30 June 2026",
+          numbersOrDates: ["30", "June", "2026"],
+        }),
+        makeItem({
+          id: "3",
+          field: "Content owner",
+          value: "Priya Sharma will provide all final text copy and brand images",
+          proposedStatus: "confirmed",
+          sourceQuote:
+            "Our marketing lead Priya Sharma will provide all final text copy and brand images",
+        }),
+        makeItem({
+          id: "4",
+          field: "Budget",
+          value: UNRESOLVED_VALUE,
+          proposedStatus: "missing",
+          sourceQuote: null,
+        }),
+        makeItem({
+          id: "5",
+          field: "Design style",
+          value: UNRESOLVED_VALUE,
+          proposedStatus: "missing",
+          sourceQuote: null,
+        }),
+        makeItem({
+          id: "6",
+          field: "Purpose / contact goal",
+          value: UNRESOLVED_VALUE,
+          proposedStatus: "missing",
+          sourceQuote: null,
+        }),
+      ],
+      vagueTerms: [],
+      missingFields: ["Budget", "Design style", "Purpose / contact goal"],
+      questions: [
+        "What is the budget allocated for this website project?",
+        "Do you have any specific design style preferences?",
+        "What is the primary purpose or contact goal?",
+      ],
+    };
+
+    const verified = verify(extraction, text);
+    assert.equal(
+      verified.items.find((item) => item.field === "Definition of done")?.status,
+      "confirmed",
+    );
+    assert.equal(
+      verified.items.some((item) => item.status === "missing"),
+      false,
+    );
+    assert.deepEqual(verified.questions, []);
+    assert.equal(verified.missingFields.length, 0);
+  });
+
+  it("still asks budget on a vague request even when budget is unstated", () => {
+    const text = "Build a modern website quickly.";
+    const extraction: ExtractionResult = {
+      items: [
+        makeItem({
+          id: "1",
+          field: "Budget",
+          value: UNRESOLVED_VALUE,
+          proposedStatus: "missing",
+          sourceQuote: null,
+        }),
+      ],
+      vagueTerms: ["modern", "quickly"],
+      missingFields: ["Budget", "Pages", "Deadline"],
+      questions: ["What is your budget range for this project?"],
+    };
+
+    const verified = verify(extraction, text);
+    assert.equal(
+      verified.items.find((item) => item.field === "Budget")?.status,
+      "missing",
+    );
+    assert.ok(verified.questions.some((question) => /budget/i.test(question)));
+  });
+
   it("still confirms a real 10-page request that is not an instruction", () => {
     const item = verifyItem(
       makeItem({
