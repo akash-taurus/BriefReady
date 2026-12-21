@@ -46,6 +46,7 @@ export function InputPanel({
 
   if (isProcessing) {
     return (
+      <>
       <section
         className="panel processing-panel"
         aria-labelledby="processing-heading"
@@ -78,6 +79,16 @@ export function InputPanel({
           </li>
         </ol>
       </section>
+      <div className="skeleton-stack" aria-hidden="true">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="skeleton-card">
+            <span className="skeleton-bar w40" />
+            <span className="skeleton-bar w70" />
+            <span className="skeleton-bar w55" />
+          </div>
+        ))}
+      </div>
+      </>
     );
   }
 

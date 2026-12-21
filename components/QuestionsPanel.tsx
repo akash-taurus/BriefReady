@@ -98,7 +98,7 @@ export function QuestionsPanel({
         <div className="copy-actions">
           <button
             type="button"
-            className="btn primary"
+            className={`btn primary${copiedTarget === "questions" ? " copied" : ""}`}
             onClick={() => handleCopy("questions")}
           >
             {copiedTarget === "questions"
@@ -107,7 +107,7 @@ export function QuestionsPanel({
           </button>
           <button
             type="button"
-            className="btn"
+            className={`btn${copiedTarget === "brief" ? " copied" : ""}`}
             onClick={() => handleCopy("brief")}
           >
             {copiedTarget === "brief" ? UI_COPY.copied : "Copy Brief"}
