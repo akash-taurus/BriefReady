@@ -22,7 +22,7 @@ BriefReady extracts structured scope items from raw client text, **deterministic
 
 ## Core MVP Features
 
-Shipped in Round 2. API-level, browser, and unit verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6 (57 node tests + 30 Vitest tests green).
+Shipped in Round 2. API-level, browser, and unit verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6 (62 node tests + 30 Vitest tests green).
 
 - [x] **Paste & Guard (`InputPanel`):** Paste client WhatsApp/email/DM text or load a built-in sample; empty/too-short inputs prompt inline without calling the API.
 - [x] **2-Step Processing:** Displays `Extracting` → `Verifying` progress and renders nothing until deterministic verification completes.
