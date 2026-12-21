@@ -23,7 +23,7 @@
 - [x] Copy-ready outputs: separate **Copy for WhatsApp/Email** (plain numbered questions) and **Copy Brief** (full brief with evidence)
 - [x] Triple-resilient extraction: Groq → Gemini Flash → offline deterministic heuristic (same schema, same verifier)
 - [x] Zero-login single-page app: `localStorage` drafts, mobile tab layout, dark mode, design-system tokens (`design-system/`)
-- [x] Live QA evidence recorded in `docs/QA_TEST_LOG.md` §6 (API checks 11/11; unit suites 44 + 30 green)
+- [x] Live QA evidence recorded in `docs/QA_TEST_LOG.md` §6 (judge script observed on the deployed URL; unit suites 57 + 30 green)
 
 ## Technology & implementation details
 
@@ -41,7 +41,7 @@
 | 2 | Replaced the fixed core-field template with **context-aware fields by project type** (shared detector in prompt, heuristic, and verifier policy) | Reviewer feedback: a business-website request must not be force-fit into generic Pages/Audience/Definition-of-done fields; only genuinely missing, type-relevant decisions are asked |
 | 3 | Shipped UI styling via the **design-system tokens in `app/globals.css`** instead of adding Tailwind/shadcn dependencies | Faster, dependency-light build in the window; tokens are the same design system Shikhar specified (`design-system/`) |
 | 4 | Reply re-analysis moved to a **documented Round 3 design** (`docs/REPLY_DIFF_DESIGN.md`) instead of a Round 2 feature | Protected the core paste → verify → review → copy flow and the deadline; design + acceptance criteria are locked |
-| 5 | Verification engine integrated as Mayank's core (`verifyItems`) under Sudhanshu's route-facing `verify(ExtractionResult) → ExtractResponse` wrapper | Two independently built engines existed; composition kept the API contract and both test suites (57 tests total) |
+| 5 | Verification engine integrated as Mayank's core (`verifyItems`) under Sudhanshu's route-facing `verify(ExtractionResult) → ExtractResponse` wrapper | Two independently built engines existed; composition kept the API contract and both test suites (57 node + 30 Vitest) |
 
 ## Three major improvements for Round 3
 
