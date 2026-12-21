@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { UI_COPY } from "@/lib/copy";
 import { EXTRA_SAMPLES, PRIMARY_SAMPLE } from "@/lib/samples";
 
@@ -12,6 +13,7 @@ interface InputPanelProps {
   onChange: (next: string) => void;
   onAnalyze: () => void;
   onRetry?: () => void;
+  onCancel?: () => void;
   onClear?: () => void;
   phase: "input" | "processing";
   processingStep: 1 | 2;
@@ -21,12 +23,19 @@ interface InputPanelProps {
   onReturnToReview?: () => void;
 }
 
+const SAMPLE_PRESETS = [
+  { id: PRIMARY_SAMPLE.id, label: "Vague 1-liner", text: PRIMARY_SAMPLE.text, description: PRIMARY_SAMPLE.description },
+  { id: EXTRA_SAMPLES[0].id, label: "5-page site", text: EXTRA_SAMPLES[0].text, description: EXTRA_SAMPLES[0].description },
+  { id: EXTRA_SAMPLES[1].id, label: "Messy WhatsApp", text: EXTRA_SAMPLES[1].text, description: EXTRA_SAMPLES[1].description },
+  { id: EXTRA_SAMPLES[2].id, label: "Clear spec", text: EXTRA_SAMPLES[2].text, description: EXTRA_SAMPLES[2].description },
+];
+
 export function InputPanel({
   value,
   onChange,
   onAnalyze,
   onRetry,
-  onClear,
+  onCancel,
   phase,
   processingStep,
   validationError,
@@ -36,6 +45,15 @@ export function InputPanel({
 }: InputPanelProps) {
   const isProcessing = phase === "processing";
   const isOverLimit = value.length > CLIENT_MAX_INPUT_CHARS;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el || isProcessing) return;
+    el.style.height = "auto";
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 170), 340);
+    el.style.height = `${nextHeight}px`;
+  }, [value, isProcessing]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isProcessing) {
@@ -45,137 +63,227 @@ export function InputPanel({
   };
 
   if (isProcessing) {
+    const trimmed = value.trim().replace(/\s+/g, " ");
+    const snippet = trimmed.length > 56 ? `${trimmed.slice(0, 56)}...` : trimmed;
+
     return (
-      <>
-      <section
-        className="panel processing-panel"
-        aria-labelledby="processing-heading"
-        aria-live="polite"
-        role="status"
-      >
-        <p className="section-label">Checking scope</p>
-        <h2 className="processing-title" id="processing-heading">
-          {processingStep === 1 ? UI_COPY.processingStep1 : UI_COPY.processingStep2}
-        </h2>
-        <p className="processing-sub">
-          Nothing is shown until every extracted quote is verified against your original message.
-        </p>
-        <ol className="step-list">
-          <li
-            className={`step-item ${
-              processingStep === 1 ? "active" : "done"
-            }`}
-          >
-            <span className="step-marker" aria-hidden="true">
-              {processingStep === 1 ? <span className="step-dot" /> : "✓"}
-            </span>
-            <span>{UI_COPY.processingStep1}</span>
-          </li>
-          <li className={`step-item ${processingStep === 2 ? "active" : ""}`}>
-            <span className="step-marker" aria-hidden="true">
-              {processingStep === 2 ? <span className="step-dot" /> : "2"}
-            </span>
-            <span>{UI_COPY.processingStep2}</span>
-          </li>
-        </ol>
-      </section>
-      <div className="skeleton-stack" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="skeleton-card">
-            <span className="skeleton-bar w40" />
-            <span className="skeleton-bar w70" />
-            <span className="skeleton-bar w55" />
+      <div className="verify-stage">
+        <section
+          className="verify-card"
+          aria-labelledby="processing-heading"
+          aria-live="polite"
+          role="status"
+        >
+          <p className="eyebrow-mono">AUDITING CLIENT REQUEST</p>
+          <h1 className="verify-title" id="processing-heading">
+            {processingStep === 1
+              ? "Extracting structured requirements..."
+              : "Verifying quotes against source text..."}
+          </h1>
+
+          <ol className="verify-steps">
+            <li
+              className={`verify-step-row ${
+                processingStep === 1 ? "active" : "done"
+              }`}
+            >
+              <span className="verify-step-left">
+                <span className="verify-icon" aria-hidden="true">
+                  {processingStep === 1 ? (
+                    <span className="spinner-ring" />
+                  ) : (
+                    <span className="done-circle">
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                      </svg>
+                    </span>
+                  )}
+                </span>
+                <span className="verify-step-label">
+                  Extract structured requirements
+                </span>
+              </span>
+              <span className="verify-step-meta">
+                {processingStep === 1 ? (
+                  <span className="meta-active">{UI_COPY.processingStep1}</span>
+                ) : (
+                  <span className="meta-done">Completed</span>
+                )}
+              </span>
+            </li>
+
+            <li
+              className={`verify-step-row ${
+                processingStep === 2 ? "active" : "waiting"
+              }`}
+            >
+              <span className="verify-step-left">
+                <span className="verify-icon" aria-hidden="true">
+                  {processingStep === 2 ? (
+                    <span className="spinner-ring" />
+                  ) : (
+                    <span className="idle-circle" />
+                  )}
+                </span>
+                <span className="verify-step-label">
+                  Verify verbatim quotes &amp; numbers in code
+                </span>
+              </span>
+              <span className="verify-step-meta">
+                {processingStep === 2 ? (
+                  <span className="meta-active">Checking exact matches...</span>
+                ) : (
+                  <span className="meta-wait">Queued</span>
+                )}
+              </span>
+            </li>
+          </ol>
+
+          <div className="verify-footer">
+            <p className="verify-snippet" title={trimmed}>
+              &ldquo;{snippet}&rdquo;
+            </p>
+            {onCancel && (
+              <button
+                type="button"
+                className="btn-ghost-sm"
+                onClick={onCancel}
+              >
+                Cancel
+              </button>
+            )}
           </div>
-        ))}
+        </section>
       </div>
-      </>
     );
   }
 
   return (
-    <section className="panel input-stage" aria-labelledby="request-input-label">
-      <div className="input-header">
-        <label htmlFor="client-request-input" className="input-label" id="request-input-label">
-          Paste the client&apos;s raw request
-        </label>
-        <span
-          className={`char-counter ${isOverLimit ? "over" : ""}`}
-          aria-live="polite"
-        >
-          {value.length.toLocaleString("en-US")} /{" "}
-          {CLIENT_MAX_INPUT_CHARS.toLocaleString("en-US")} chars
-        </span>
+    <div className="composer-stage">
+      <div className="hero-copy">
+        <p className="eyebrow-mono">EVIDENCE-GROUNDED SCOPING AUDITOR</p>
+        <h1 className="hero-title">
+          Turn messy client messages into verified briefs
+        </h1>
+        <p className="hero-sub">
+          Every confirmed requirement is backed by an exact quote. Unstated
+          details stay &ldquo;To be confirmed.&rdquo;
+        </p>
       </div>
 
-      <textarea
-        id="client-request-input"
-        className="request-textarea"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder="Paste a WhatsApp message, email, or rough project notes here..."
-        aria-describedby="privacy-notice input-feedback"
-        aria-invalid={Boolean(validationError || apiError || isOverLimit)}
-      />
+      <section
+        className={`composer-card${
+          validationError || apiError || isOverLimit ? " has-error" : ""
+        }`}
+        aria-labelledby="request-input-label"
+      >
+        <label
+          htmlFor="client-request-input"
+          className="sr-only"
+          id="request-input-label"
+        >
+          Paste a WhatsApp message, email, or rough project notes
+        </label>
 
-      <p id="privacy-notice" className="privacy-note">
-        Avoid pasting passwords, card numbers, or private keys. Drafts stay in your browser only — no account required.
-      </p>
+        <textarea
+          ref={textareaRef}
+          id="client-request-input"
+          className="composer-textarea"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Paste a WhatsApp message, email, or project notes"
+          aria-describedby="privacy-notice input-feedback"
+          aria-invalid={Boolean(validationError || apiError || isOverLimit)}
+        />
 
-      <div id="input-feedback">
-        {validationError && (
-          <div className="inline-alert" role="alert">
-            <span>{validationError}</span>
+        <div id="input-feedback" className="composer-alerts">
+          {validationError && (
+            <div className="inline-alert" role="alert">
+              <span>{validationError}</span>
+            </div>
+          )}
+
+          {apiError && (
+            <div className="inline-alert" role="alert">
+              <span>{apiError}</span>
+              {onRetry && (
+                <button type="button" className="btn-outline-sm" onClick={onRetry}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="composer-bar">
+          <div className="composer-meta">
+            <span
+              className={`char-counter${isOverLimit ? " over" : ""}`}
+              aria-live="polite"
+            >
+              {value.length.toLocaleString("en-US")} /{" "}
+              {CLIENT_MAX_INPUT_CHARS.toLocaleString("en-US")} chars
+            </span>
+            <span className="meta-sep" aria-hidden="true">
+              |
+            </span>
+            <span id="privacy-notice" className="privacy-inline">
+              <svg
+                className="lock-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+              </svg>
+              <span>Local-only · Omit sensitive data</span>
+            </span>
           </div>
-        )}
 
-        {apiError && (
-          <div className="inline-alert" role="alert">
-            <span>{apiError}</span>
-            {onRetry && (
-              <button type="button" className="btn sm" onClick={onRetry}>
-                Retry
+          <div className="composer-actions">
+            {hasPreviousReview && onReturnToReview && (
+              <button
+                type="button"
+                className="btn-ghost-sm"
+                onClick={onReturnToReview}
+              >
+                Back to review
               </button>
             )}
+            <button
+              type="button"
+              className="btn-solid-primary"
+              onClick={onAnalyze}
+            >
+              <span>Analyze request</span>
+              <kbd className="kbd-hint" aria-hidden="true">
+                ⌘↵
+              </kbd>
+            </button>
           </div>
-        )}
-      </div>
-
-      <div className="input-actions">
-        <div className="input-actions-left">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onChange(PRIMARY_SAMPLE.text)}
-          >
-            {PRIMARY_SAMPLE.label}
-          </button>
-          {value.length > 0 && onClear && (
-            <button type="button" className="btn ghost" onClick={onClear}>
-              Clear
-            </button>
-          )}
-          {hasPreviousReview && onReturnToReview && (
-            <button type="button" className="btn ghost" onClick={onReturnToReview}>
-              Back to review
-            </button>
-          )}
         </div>
+      </section>
 
-        <div className="input-actions-right">
-          <button type="button" className="btn primary" onClick={onAnalyze}>
-            Analyze request
-          </button>
-        </div>
-      </div>
-
-      <div className="preset-row" aria-label="More sample requests">
-        <span className="preset-label">Try also:</span>
-        {EXTRA_SAMPLES.map((sample) => (
+      <div className="sample-row" aria-label="Sample requests">
+        <span className="sample-label">Try a sample:</span>
+        {SAMPLE_PRESETS.map((sample) => (
           <button
             key={sample.id}
             type="button"
-            className="chip-btn"
+            className="sample-chip"
             title={sample.description}
             onClick={() => onChange(sample.text)}
           >
@@ -183,6 +291,6 @@ export function InputPanel({
           </button>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
