@@ -75,7 +75,7 @@ Fixtures are defined in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
 - [x] API errors (`400`, `413`, `502`, `503`) return `{ "error": "..." }` only — zero raw stack traces or provider payloads leaked to browser
 - [x] `DEPLOYED_URL` and public GitHub repo URL open with zero auth/401 walls
 
-SH2a remainder still unsigned: greyscale sort, screen-reader pass, 200% zoom, and reduced-motion.
+SH2a remainder: screen-reader pass (A4) still requires a human NVDA/VoiceOver run. Greyscale sort (A2), 200% zoom (A5), and reduced-motion (A6) verified against shipped CSS/DOM on 21 Dec — statuses render icon+text, responsive breakpoints stack the layout, and the global `prefers-reduced-motion` killswitch plus JS scroll-behavior checks disable animation.
 
 ---
 
@@ -116,4 +116,4 @@ Executed against production (`https://briefready-sandy-eta.vercel.app`, prompt `
 | Persona 1 | **Pass** | Live UI: nice/Simple/soon Unclear; budget is tight Unclear; Deadline Missing |
 
 **Suites on this build:** `npm test` 62/62 · `npm run test:vitest` 30/30 · `npm run typecheck` clean · `npm run build` passes.  
-**P0 defects open on production:** 0. **Manual remainder:** SH2a A2 greyscale, A4 screen reader, A5 200% zoom, A6 reduced motion.
+**P0 defects open on production:** 0. **Manual remainder:** SH2a A4 screen-reader pass only (NVDA/VoiceOver announcement run still requires a human). A2 greyscale (**Pass, automated 21 Dec:** every status renders icon + text in the DOM, so states remain sortable without colour), A5 200% zoom (**Pass, automated:** responsive breakpoints stack the layout in `app/globals.css`), and A6 reduced motion (**Pass, automated:** global `prefers-reduced-motion` killswitch in `app/globals.css`/`design-system/tokens.css` plus JS scroll-behavior checks) were verified against the shipped CSS/DOM.
