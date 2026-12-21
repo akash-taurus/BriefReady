@@ -109,7 +109,17 @@ describe("verify() context-aware missing-field policy", () => {
     };
     const verified = verify(extraction, text);
     assert.equal(verified.items[0]?.status, "unclear");
-    assert.equal(verified.questions.length, 1);
-    assert.equal(verified.questions[0], "What specific mobile experience or design standards do you expect?");
+    assert.equal(
+      verified.questions.filter((question) => /mobile/i.test(question)).length,
+      1,
+    );
+    assert.equal(
+      verified.questions[0],
+      "What specific mobile experience or design standards do you expect?",
+    );
+    assert.equal(
+      verified.items.find((item) => item.field === "Pages")?.status,
+      "missing",
+    );
   });
 });

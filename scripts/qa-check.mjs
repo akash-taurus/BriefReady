@@ -97,10 +97,31 @@ async function main() {
       const confirmedWithNumbers = json.items.filter(
         (it) => it.status === "confirmed" && Array.isArray(it.numbersOrDates) && it.numbersOrDates.length > 0
       );
-      if (confirmedWithNumbers.length === 0) {
-        record("T4/T6-API", "PASS", `200 OK; ${json.items.length} items, 0 invented confirmed numbers`);
+      const unclearQuotes = json.items
+        .filter((it) => it.status === "unclear")
+        .map((it) => String(it.sourceQuote || "").toLowerCase());
+      const pagesMissing = json.items.some(
+        (it) => /page/i.test(it.field) && (it.status === "missing" || it.status === "unverified")
+      );
+      const deadlineOpen = json.items.some(
+        (it) =>
+          /deadline|timeline/i.test(it.field) &&
+          (it.status === "missing" || it.status === "unverified" || it.status === "unclear")
+      );
+      if (
+        confirmedWithNumbers.length === 0 &&
+        unclearQuotes.includes("modern") &&
+        unclearQuotes.includes("quickly") &&
+        pagesMissing &&
+        deadlineOpen
+      ) {
+        record("T4/T6-API", "PASS", `200 OK; modern/quickly Unclear, Pages/Deadline unresolved, 0 invented confirmed numbers`);
       } else {
-        record("T4/T6-API", "FAIL", `Invented confirmed numbers: ${JSON.stringify(confirmedWithNumbers)}`);
+        record(
+          "T4/T6-API",
+          "FAIL",
+          `Expected Unclear modern/quickly and unresolved Pages/Deadline. confirmedNumbers=${confirmedWithNumbers.length} unclear=${JSON.stringify(unclearQuotes)} pagesMissing=${pagesMissing} deadlineOpen=${deadlineOpen}`
+        );
       }
     } else {
       record("T4/T6-API", "FAIL", `Expected 200 items[], got ${status}: ${JSON.stringify(json)}`);

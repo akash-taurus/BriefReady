@@ -265,8 +265,13 @@ function verifySingleItem(
     );
   const inferredAudience = isAudienceField && !hasExplicitAudience;
   const isPurposeField = /purpose|contact\s+goal/.test(lowerField);
+  const purposeQuote = String(item.sourceQuote ?? "");
   const inferredPurpose =
-    isPurposeField && !PURPOSE_QUOTE_PATTERN.test(String(item.sourceQuote ?? ""));
+    isPurposeField &&
+    !PURPOSE_QUOTE_PATTERN.test(purposeQuote) &&
+    !/\b(?:website|web\s+site|site|landing\s+page|portfolio|app)\b/i.test(
+      purposeQuote,
+    );
   if (
     VAGUE_TERM_REGEX.test(item.value) ||
     isTentative ||
@@ -507,6 +512,81 @@ function dedupeQuestionsByTopic(questions: string[]): string[] {
   return result;
 }
 
+/** Judge-critical unstated fields, filled only when no item already covers them. */
+const CORE_UNSTATED_FIELDS: Record<
+  ReturnType<typeof detectProjectType>,
+  readonly string[]
+> = {
+  website: ["Pages", "Deadline", "Content owner"],
+  app: ["Core flows / features", "Deadline"],
+  branding: ["Deadline"],
+  marketing: ["Deadline"],
+  consultation: ["Deadline"],
+  other: ["Deadline"],
+};
+
+function fieldTopic(field: string): string {
+  const lower = field.toLowerCase();
+  if (/\bpages?\b|\bscreens?\b/.test(lower)) return "pages";
+  if (/deadline|timeline|launch/.test(lower)) return "deadline";
+  if (/content owner|content status|content\s*&\s*assets|content and assets/.test(lower)) {
+    return "content";
+  }
+  if (/hosting|domain/.test(lower)) return "hosting";
+  if (/budget|price|cost/.test(lower)) return "budget";
+  if (/mobile|responsive/.test(lower)) return "mobile";
+  if (/purpose|contact\s+goal/.test(lower)) return "purpose";
+  if (/design|style/.test(lower) && !/style\s*\/\s*clarity/.test(lower)) {
+    return "design";
+  }
+  if (/core flows|features?|integrations?/.test(lower)) return "features";
+  return normalize(field);
+}
+
+function itemCoversField(items: readonly BriefItem[], field: string): boolean {
+  const topic = fieldTopic(field);
+  return items.some((item) => fieldTopic(item.field) === topic);
+}
+
+/**
+ * Providers sometimes list missingFields without emitting those items, or omit
+ * Pages/Deadline entirely. The audit UI renders items, so unstated judge fields
+ * must still appear as Missing / "To be confirmed".
+ */
+function ensureMissingAuditItems(
+  items: BriefItem[],
+  providerMissingFields: readonly string[],
+  projectType: ReturnType<typeof detectProjectType>,
+  skipAudience: boolean,
+): BriefItem[] {
+  const next = [...items];
+  let added = 0;
+  const candidates = [
+    ...providerMissingFields,
+    ...CORE_UNSTATED_FIELDS[projectType],
+  ];
+  for (const field of candidates) {
+    if (
+      isIrrelevantMissingField(field, projectType) ||
+      isGenericMissingField(field, projectType) ||
+      (skipAudience && /target\s+audience/i.test(field)) ||
+      itemCoversField(next, field)
+    ) {
+      continue;
+    }
+    added += 1;
+    next.push({
+      id: `missing-${added}`,
+      field,
+      value: UNRESOLVED_VALUE,
+      status: "missing",
+      sourceQuote: null,
+      numbersOrDates: [],
+    });
+  }
+  return next;
+}
+
 /**
  * Verifies a full ExtractionResult against `originalText` and returns the
  * UI-safe ExtractResponse with final statuses, grounded vague terms, synced
@@ -554,6 +634,13 @@ export function verify(
     }
   }
 
+  const resolvedItems = ensureMissingAuditItems(
+    promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
+    extraction.missingFields,
+    projectType,
+    hasStatedAudienceOrPurpose,
+  );
+
   const missingFields: string[] = [];
   const seenMissing = new Set<string>();
   for (const field of extraction.missingFields) {
@@ -564,17 +651,11 @@ export function verify(
     ) continue;
     appendUnique(missingFields, field, seenMissing);
   }
-  for (const item of keptItems) {
+  for (const item of resolvedItems) {
     if (item.status === "missing" || item.status === "unverified") {
       appendUnique(missingFields, item.field, seenMissing);
     }
   }
-
-  const resolvedItems = promoteLeftoverVagueTerms(
-    keptItems,
-    vagueTerms,
-    originalText,
-  );
 
   const openItems = resolvedItems.filter((item) => item.status !== "confirmed");
   const questions: string[] = [];
