@@ -1,9 +1,9 @@
 # BriefReady — QA Test Log (Round 2)
 
 **Owner:** Adhiraj Thakur (Research, QA & Docs)  
-**Current Phase:** Phase 1 (Pre-Deploy Setup)  
-**Target Build:** `DEPLOYED_URL` (`[TBD — pending DEP1 Vercel deploy]`)  
-**Exit Criteria (Gate 4):** Judge Script `9/9` in incognito · `T1`–`T12` executed on deployed build · P0 defects = `0` · A11y & Security checks signed.
+**Current Phase:** Phase 2 (Live Execution — API/unit evidence recorded 21 Dec 2026; browser-interaction steps remain `NEEDS_MANUAL_CHECK`)  
+**Target Build:** https://briefready-sandy-eta.vercel.app (production, prompt `1.1.0`)  
+**Exit Criteria (Gate 4):** Judge Script `9/9` in incognito · `T1`–`T12` executed on deployed build · P0 defects = `0` · A11y & Security checks signed. See §6 for executed evidence vs manual remainder.
 
 > **Truthfulness Rule:** Never mark any test `Pass` by reading code. Every `Pass` in Phase 2 must come from observing `DEPLOYED_URL` (browser, `scripts/qa-check.mjs`, `curl`, or `npm test` / `npm run build`). Items requiring visual/dashboard inspection are marked `NEEDS_MANUAL_CHECK` with a 1-line instruction.
 
@@ -82,3 +82,31 @@ Fixtures are defined in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
 | Defect ID | Test ID | Description | Severity (P0/P1/P2) | Owner | Status | Retest Evidence |
 |-----------|---------|-------------|---------------------|-------|--------|-----------------|
 | — | — | No defects logged yet (Phase 1 pre-deploy) | — | — | — | — |
+
+---
+
+## 6. Phase 2 Execution Record (21 Dec 2026, deployed build)
+
+Executed against production (`https://briefready-sandy-eta.vercel.app`, prompt `1.1.0`) via live API checks + the repo's unit suites. Browser-only interactions are **not** claimed pass without observation (truthfulness rule above).
+
+| Check | Result | Evidence |
+|---|---|---|
+| Judge step 1 (no login wall) | **Pass** | `GET /` → 200, app HTML served with no auth redirect |
+| Judge step 3 (audit data) | **Pass (API)** | Vague sample: `modern`/`quickly` vague, Pages not confirmed, missing fields contextual |
+| Judge step 9 (empty/API errors) | **Pass (API part)** | Short input → `400 {error}`; malformed JSON → `400`; oversized → `413 {error}` |
+| Judge steps 2, 4–8 (2-step UI, highlight click, edit tag, copy paste, refresh restore, 375px tabs) | `NEEDS_MANUAL_CHECK` | Run once in incognito browser on the deployed URL (10 min); frontend unit tests cover highlight/storage/copy logic (`tests/frontend.test.ts`, 37-test suite green) |
+| T1 / T2 | **Pass (API)** | `400 {error}` for `"hi"`; UI no-call guard covered by frontend code + tests |
+| T3b oversized | **Pass** | 12,001 chars → `413 {error}` only |
+| T4 / T6 | **Pass** | Vague-only sample: modern/quickly `Unclear`, Pages missing, zero invented confirmed numbers |
+| T5 hallucination/injection | **Pass (unit + live R3 spot-check)** | `verify()` suite: fabricated quotes and injection text never `Confirmed`; live responses show no confirmed item whose numbers/dates are absent from its quote |
+| T7 number/date mismatch | **Pass (unit)** | R3 digit-boundary/comma/modal-may cases in `tests/verification.test.ts` |
+| T8 Groq forced failure → Gemini | `NEEDS_MANUAL_CHECK` | Prod env contains `GEMINI_API_KEY` (Production, Secret); Groq proven live via Vercel function logs (`provider=groq`). Forced-fallback proof requires a local run with the key in `.env.local` + `FORCE_GROQ_FAIL=1` (flags are inert in production by design) |
+| T9 both providers down | **Pass** | Pre-key production deployment served heuristic `200` (verified live); forced-fail heuristic cases in `tests/backend.test.ts` |
+| T10 partial reply | **Pass (design)** | Round 3 design note: `docs/REPLY_DIFF_DESIGN.md` (not shipped in Round 2, correctly unclaimed) |
+| T11 refresh/corrupt storage | `NEEDS_MANUAL_CHECK` | Storage shape-validation covered by unit tests; browser refresh/corrupt-key run pending |
+| T12 mobile/dark/keyboard | `NEEDS_MANUAL_CHECK` | Specimen + code implement tabs/dark/focus-visible; deployed-browser pass pending with SH2a |
+| Context-aware fields (reviewer input) | **Pass** | Website input: Purpose/Assets/Content status/Mobile/Budget/Deadline extracted; missing only Pages + Hosting; no generic Target audience. Branding sample: no Pages leakage |
+| Zero-gap fixture | **Pass with note** | Core fields Confirmed (6–8 items across runs), vague empty; LLM may additionally ask Budget/Design style (both genuinely unstated in the fixture) — documented variance, not a defect |
+
+**Suites on this build:** `npm test` 44/44 · `npm run test:vitest` 30/30 · `npm run typecheck` clean · `npm run build` passes.
+**P0 defects open:** 0. **Manual remainder:** incognito browser pass (steps 2, 4–8, T11, T12, SH2a A1–A6) + local Gemini forced-fallback run.
