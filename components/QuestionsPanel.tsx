@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import {
   UI_COPY,
   formatBriefForCopy,
   formatQuestionsForCopy,
   type ChecklistItem,
 } from "@/lib/copy";
-import type { BriefItem } from "@/lib/types";
+import type { BriefItem, Status } from "@/lib/types";
+import { StatusBadge } from "./StatusBadge";
 
 interface QuestionsPanelProps {
   originalText: string;
@@ -16,29 +16,39 @@ interface QuestionsPanelProps {
   questions: string[];
 }
 
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to execCommand fallback.
+function formatQuestionDisplay(question: string): string {
+  // Strip raw chat export timestamp prefixes inside quoted snippets for clean UI display only.
+  return question
+    .replace(
+      /\[\d{1,2}:\d{2}(?:\s*(?:am|pm))?,?\s*\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\]\s*[^:]{1,40}:\s*/gi,
+      ""
+    )
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function inferQuestionReason(
+  question: string,
+  items: BriefItem[]
+): Extract<Status, "unclear" | "missing" | "unverified"> {
+  const qLower = question.toLowerCase();
+  const unclearItems = items.filter((i) => i.status === "unclear");
+  for (const item of unclearItems) {
+    if (
+      item.sourceQuote &&
+      qLower.includes(item.sourceQuote.toLowerCase())
+    ) {
+      return "unclear";
+    }
+    const fieldRoot = item.field.toLowerCase().split(/[:/]/)[0]?.trim();
+    if (fieldRoot && fieldRoot.length >= 4 && qLower.includes(fieldRoot)) {
+      return "unclear";
     }
   }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.left = "-9999px";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
+  if (/you wrote|you mentioned|what does .* mean/i.test(question)) {
+    return "unclear";
   }
+  return "missing";
 }
 
 export function QuestionsPanel({
@@ -47,93 +57,94 @@ export function QuestionsPanel({
   checklist,
   questions,
 }: QuestionsPanelProps) {
-  const [copiedTarget, setCopiedTarget] = useState<"questions" | "brief" | null>(
-    null
-  );
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
   const questionsText = formatQuestionsForCopy(questions);
   const briefText = formatBriefForCopy({ originalText, items, checklist });
 
-  const handleCopy = async (target: "questions" | "brief") => {
-    const text = target === "questions" ? questionsText : briefText;
-    const ok = await copyTextToClipboard(text);
-    if (!ok) return;
-    setCopiedTarget(target);
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-    }
-    timerRef.current = window.setTimeout(() => {
-      setCopiedTarget(null);
-    }, 1800);
-  };
+  let confirmedCount = 0;
+  let unclearCount = 0;
+  let missingCount = 0;
+  let editedCount = 0;
+  for (const item of items) {
+    if (item.status === "confirmed") confirmedCount += 1;
+    else if (item.status === "unclear") unclearCount += 1;
+    else missingCount += 1;
+    if (item.editedByUser) editedCount += 1;
+  }
 
   return (
-    <section
-      className="panel questions-panel"
-      aria-labelledby="questions-heading"
-    >
-      <div className="questions-header">
-        <div>
-          <p className="section-label">Client follow-up &amp; export</p>
-          <h2
-            id="questions-heading"
-            style={{ margin: "4px 0 0", fontSize: "17px", fontWeight: 700 }}
+    <div className="questions-pane">
+      <div className="copy-card">
+        <div className="copy-card-head">
+          <svg
+            className="doc-icon"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
-            Open questions ({questions.length})
-          </h2>
-          <p className="questions-sub">
-            Plain text, numbered for WhatsApp or email — no markdown tables.
-          </p>
+            <rect x="3" y="2" width="10" height="12" rx="1.5" />
+            <path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3" />
+          </svg>
+          <div>
+            <p className="copy-card-title">
+              COPY-READY MESSAGE FOR WHATSAPP / EMAIL
+            </p>
+            <p className="copy-card-sub">
+              Plain text · Formatted for instant copy-paste
+            </p>
+          </div>
         </div>
 
-        <div className="copy-actions">
-          <button
-            type="button"
-            className={`btn primary${copiedTarget === "questions" ? " copied" : ""}`}
-            onClick={() => handleCopy("questions")}
-          >
-            {copiedTarget === "questions"
-              ? UI_COPY.copied
-              : "Copy for WhatsApp/Email"}
-          </button>
-          <button
-            type="button"
-            className={`btn${copiedTarget === "brief" ? " copied" : ""}`}
-            onClick={() => handleCopy("brief")}
-          >
-            {copiedTarget === "brief" ? UI_COPY.copied : "Copy Brief"}
-          </button>
-          <span className="copy-feedback" role="status" aria-live="polite">
-            {copiedTarget ? UI_COPY.copied : ""}
+        <div className="copy-card-body">
+          {questions.length === 0 ? (
+            <div className="zero-gap-box" role="status">
+              <span className="zero-gap-check" aria-hidden="true">
+                ✓
+              </span>
+              <span>{UI_COPY.noOpenQuestions}</span>
+            </div>
+          ) : (
+            <>
+              <p className="copy-salutation">
+                Hi! Quick questions before we start:
+              </p>
+              <ol className="questions-preview-list">
+                {questions.map((question, idx) => {
+                  const reasonStatus = inferQuestionReason(question, items);
+                  const displayQuestion = formatQuestionDisplay(question);
+                  return (
+                    <li
+                      key={`${idx}-${question.slice(0, 24)}`}
+                      className="question-preview-row"
+                    >
+                      <span className="question-text">
+                        <span className="question-num">{idx + 1}.</span>{" "}
+                        {displayQuestion}
+                      </span>
+                      <StatusBadge status={reasonStatus} />
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
+        </div>
+
+        <div className="copy-card-summary">
+          <span>
+            BRIEF READY TO COPY · {confirmedCount} Confirmed · {unclearCount}{" "}
+            Unclear · {missingCount} Missing
+            {editedCount > 0 ? ` · ${editedCount} Edited` : ""}
           </span>
         </div>
       </div>
 
-      {questions.length === 0 ? (
-        <div className="zero-gap-box" role="status">
-          <span aria-hidden="true">✓</span>
-          <span>{UI_COPY.noOpenQuestions}</span>
-        </div>
-      ) : (
-        <ol className="questions-list">
-          {questions.map((question, idx) => (
-            <li key={`${idx}-${question.slice(0, 24)}`}>{question}</li>
-          ))}
-        </ol>
-      )}
-
       <details className="copy-preview-details">
         <summary className="copy-preview-summary">
-          Preview exact copied plain text
+          Preview raw plain-text exports
         </summary>
         <div className="copy-preview-grid">
           <div>
@@ -160,6 +171,6 @@ export function QuestionsPanel({
           </div>
         </div>
       </details>
-    </section>
+    </div>
   );
 }
