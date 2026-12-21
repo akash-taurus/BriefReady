@@ -66,7 +66,7 @@ const VAGUE_DEADLINE_PATTERN =
   /\b(?:asap|quickly|quick(?:ly)?|soon|urgent(?:ly)?|fast\s+turnaround|fast)\b/i;
 
 const CONTENT_OWNER_PATTERN =
-  /\b(?:(?:i(?:'ll| will)|we(?:'ll| will)|client\s+will|you(?:'ll| will)|team\s+will)\s+(?:provide|send|share|write|supply|handle)\s+(?:all\s+|the\s+)?(?:copy|copywriting|content|text|images|photos|assets|logo|branding)(?:\s*(?:,|and)\s*(?:copy|copywriting|content|text|images|photos|assets|logo|branding))*|(?:copy|content|text|images|photos|assets)\s+(?:provided|ready|supplied|included))\b/i;
+  /\b(?:(?:i(?:'ll| will)|we(?:'ll| will)|client\s+will|you(?:'ll| will)|team\s+will|[\w]+(?:\s+[\w]+){0,6}\s+will)\s+(?:provide|send|share|write|supply|handle)\s+(?:all\s+|the\s+)?(?:final\s+)?(?:copy|copywriting|content|text|images|photos|assets|logo|branding|brand\s+images)(?:\s*(?:,|and)\s*(?:final\s+)?(?:copy|copywriting|content|text|images|photos|assets|logo|branding|brand\s+images))*|(?:copy|content|text|images|photos|assets)\s+(?:provided|ready|supplied|included))\b/i;
 
 const BUDGET_PATTERN =
   /(?:(?:\$|€|£|₹|USD|EUR|GBP|INR|Rs\.?)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|K|lakh|lakhs))?|\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|INR|dollars?|rupees?)\b)/i;
@@ -276,8 +276,14 @@ export function runHeuristic(originalText: string): ExtractionResult {
     );
   }
 
-  // 4. Deadline / Timeline (concrete date vs vague urgency wording)
-  const concreteDeadline = exactMatch(originalText, CONCRETE_DEADLINE_PATTERN);
+  // 4. Deadline / Timeline (concrete date vs vague urgency wording).
+  // Prefer an explicit launch/deadline clause over an earlier content-handoff date.
+  const statedDeadlineClause = exactMatch(
+    originalText,
+    /\b(?:target\s+)?(?:launch\s+)?deadline\s+is\s+[^.!?\n]+/i,
+  );
+  const concreteDeadline =
+    statedDeadlineClause ?? exactMatch(originalText, CONCRETE_DEADLINE_PATTERN);
   const vagueDeadline = exactMatch(originalText, VAGUE_DEADLINE_PATTERN);
   let hasConcreteDeadline = false;
   if (concreteDeadline) {

@@ -353,6 +353,23 @@ describe("runHeuristic() (S2c)", () => {
       1
     );
   });
+
+  it("keeps the launch deadline and content owner on the clear zero-gap request", () => {
+    const text =
+      "We need a 5-page marketing website (Home, About, Services, Case Studies, Contact) with a contact form and newsletter signup form. All 5 pages must be mobile-responsive and deployed to Vercel. Our marketing lead Priya Sharma will provide all final text copy and brand images by 10 June 2026. Target launch deadline is 30 June 2026. Definition of done: all 5 pages live on our custom domain with working form submissions tested.";
+    const verified = verify(runHeuristic(text), text);
+    const deadline = verified.items.find((item) => item.field === "Deadline");
+    const owner = verified.items.find((item) => /content owner/i.test(item.field));
+    const done = verified.items.find((item) => /definition of done/i.test(item.field));
+
+    assert.equal(deadline?.status, "confirmed");
+    assert.match(deadline?.sourceQuote ?? "", /30 June 2026/);
+    assert.equal(owner?.status, "confirmed");
+    assert.match(owner?.sourceQuote ?? "", /Priya Sharma will provide/i);
+    assert.equal(done?.status, "confirmed");
+    assert.equal(verified.items.some((item) => item.status === "missing"), false);
+    assert.deepEqual(verified.questions, []);
+  });
 });
 
 describe("POST /api/extract route handler (S1c / S2d)", () => {
