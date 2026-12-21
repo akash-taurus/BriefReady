@@ -4,7 +4,7 @@
 **Turning vague client requests into evidence-grounded scoping briefs.**
 
 > **Core Guarantee:** No verbatim quote ⇒ never `Confirmed`. Zero silent AI assumptions.  
-> **Live:** Deployed on Vercel (production). Phase 2 execution evidence (API + unit suites) is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6; final incognito browser pass is tracked there as `NEEDS_MANUAL_CHECK`.
+> **Live:** Deployed on Vercel (production). Phase 2 execution evidence (API, browser, and unit suites) is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6.
 
 - **Live App (Vercel):** https://briefready-sandy-eta.vercel.app (public link, no sign-in required)
 - **Shared Data Contract:** [`lib/types.ts`](lib/types.ts)
@@ -22,7 +22,7 @@ BriefReady extracts structured scope items from raw client text, **deterministic
 
 ## Core MVP Features
 
-Shipped in Round 2. API-level and unit verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6 (44 node tests + 30 Vitest tests green; final incognito browser pass tracked there).
+Shipped in Round 2. API-level, browser, and unit verification evidence is recorded in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §6 (57 node tests + 30 Vitest tests green).
 
 - [x] **Paste & Guard (`InputPanel`):** Paste client WhatsApp/email/DM text or load a built-in sample; empty/too-short inputs prompt inline without calling the API.
 - [x] **2-Step Processing:** Displays `Extracting` → `Verifying` progress and renders nothing until deterministic verification completes.
@@ -138,5 +138,5 @@ npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
 | **Keshav Bhandari** | Frontend Lead | `app/page.tsx`, split-screen review, editor, copy actions, `localStorage`, mobile/dark UI |
 | **Shikhar Gupta** | UI/UX & Interactive | Design tokens, `StatusBadge` spec, highlight interaction spec, copy templates, A11y |
 | **Sudhanshu Sharma** | Backend & AI Pipeline | `app/api/extract/route.ts`, `lib/prompts.ts`, `lib/providers.ts`, fallback chain |
-| **Mayank Kumar Chauhan** | Verification & Core Logic | `lib/normalize.ts`, `lib/verification.ts` (R1–R5), `lib/heuristic.ts` lexicon, unit tests |
+| **Mayank Kumar Chauhan** | Verification & Core Logic | `lib/normalize.ts`, `lib/verification.ts` (R1–R6), `lib/heuristic.ts` lexicon, unit tests |
 | **Adhiraj Thakur** | Research, QA & Docs | `docs/QA_TEST_LOG.md`, `docs/QA_FIXTURES.md`, `README.md`, `docs/ROUND2_PDF_SECTIONS.md` |
