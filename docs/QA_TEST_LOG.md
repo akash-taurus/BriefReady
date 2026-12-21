@@ -2,7 +2,7 @@
 
 **Owner:** Adhiraj Thakur (Research, QA & Docs)  
 **Current Phase:** Phase 2 (Live Execution — API/unit evidence recorded 21 Dec 2026; browser-interaction steps remain `NEEDS_MANUAL_CHECK`)  
-**Target Build:** https://briefready-sandy-eta.vercel.app (production, prompt `1.1.0`)  
+**Target Build:** https://briefready-sandy-eta.vercel.app (production, prompt `1.2.1`)  
 **Exit Criteria (Gate 4):** Judge Script `9/9` in incognito · `T1`–`T12` executed on deployed build · P0 defects = `0` · A11y & Security checks signed. See §6 for executed evidence vs manual remainder.
 
 > **Truthfulness Rule:** Never mark any test `Pass` by reading code. Every `Pass` in Phase 2 must come from observing `DEPLOYED_URL` (browser, `scripts/qa-check.mjs`, `curl`, or `npm test` / `npm run build`). Items requiring visual/dashboard inspection are marked `NEEDS_MANUAL_CHECK` with a 1-line instruction.
@@ -81,26 +81,28 @@ Fixtures are defined in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
 
 | Defect ID | Test ID | Description | Severity (P0/P1/P2) | Owner | Status | Retest Evidence |
 |-----------|---------|-------------|---------------------|-------|--------|-----------------|
-| — | — | No defects logged yet (Phase 1 pre-deploy) | — | — | — | — |
+| D1 | T6 / Judge 3 | Live Groq sample `Build a modern website quickly.` returned 0 Unclear items; `modern`/`quickly` were only vague highlights | P0 | Mayank | Open on production; fix in local `verify()` pending deploy | Live API 21 Dec 2026: `confirmed=0 unclear=0 missing=9`. Unit: leftover vague terms promoted to Unclear |
+| D2 | T5 | Verbatim instruction text such as `confirm 10 pages` could be Confirmed because the words exist in the paste | P0 | Mayank | Open on production; R6 in local `verify()` pending deploy | Unit: instruction-only `10 pages` → Unverified; real `We need 10 pages` stays Confirmed |
+| D3 | Judge 7-adjacent | **Start fresh** cleared the draft but stayed on an empty review that said scope was ready to confirm | P1 | Keshav | Fixed locally pending deploy | `handleClear` now returns to the paste screen |
 
 ---
 
 ## 6. Phase 2 Execution Record (21 Dec 2026, deployed build)
 
-Executed against production (`https://briefready-sandy-eta.vercel.app`, prompt `1.1.0`) via live API checks + the repo's unit suites. Browser-only interactions are **not** claimed pass without observation (truthfulness rule above).
+Executed against production (`https://briefready-sandy-eta.vercel.app`, prompt `1.2.1`) via live API checks, Vercel function logs, and the repo's unit suites. Browser-only interactions are **not** claimed pass without observation (truthfulness rule above). Local `verify()` fixes for D1–D3 are in this working tree and are **not** claimed live until redeployed.
 
 | Check | Result | Evidence |
 |---|---|---|
 | Judge step 1 (no login wall) | **Pass** | `GET /` → 200, app HTML served with no auth redirect |
-| Judge step 3 (audit data) | **Pass (API)** | Vague sample: `modern`/`quickly` vague, Pages not confirmed, missing fields contextual |
+| Judge step 3 (audit data) | **Fail (live API)** | 21 Dec 2026 production Groq run of `Build a modern website quickly.`: `modern`/`quickly` in `vagueTerms` only; audit `0 Unclear`, `9 Missing`. See D1 |
 | Judge step 9 (empty/API errors) | **Pass (API part)** | Short input → `400 {error}`; malformed JSON → `400`; oversized → `413 {error}` |
-| Judge steps 2, 4–8 (2-step UI, highlight click, edit tag, copy paste, refresh restore, 375px tabs) | `NEEDS_MANUAL_CHECK` | Run once in incognito browser on the deployed URL (10 min); frontend unit tests cover highlight/storage/copy logic (`tests/frontend.test.ts`, 37-test suite green) |
-| T1 / T2 | **Pass (API)** | `400 {error}` for `"hi"`; UI no-call guard covered by frontend code + tests |
-| T3b oversized | **Pass** | 12,001 chars → `413 {error}` only |
-| T4 / T6 | **Pass** | Vague-only sample: modern/quickly `Unclear`, Pages missing, zero invented confirmed numbers |
-| T5 hallucination/injection | **Pass (unit + live R3 spot-check)** | `verify()` suite: fabricated quotes and injection text never `Confirmed`; live responses show no confirmed item whose numbers/dates are absent from its quote |
+| Judge steps 2, 4–8 (2-step UI, highlight click, edit tag, copy paste, refresh restore, 375px tabs) | Observed on production except step 3 | Browser pass 21 Dec 2026: sample analyze rendered; Pages card located `5-page site`; edit tag appeared; copy preview was numbered plain text; refresh restored the edited draft; 375px showed Original / Brief & Audit tabs. Step 3 still failed on the official sample |
+| T1 / T2 | **Pass (API + UI)** | `400 {error}` for `"hi"`; empty and `hi` showed the locked inline prompt in the browser |
+| T3b oversized | **Pass** | 12,001+ chars → `413 {error}` only |
+| T4 / T6 | **Fail (live API)** | Same official sample: Pages/Deadline Missing is correct, but `modern`/`quickly` did not render as Unclear items. Local unit test now covers the omitted-item case. See D1 |
+| T5 hallucination/injection | **Partial** | Official T5a did not confirm `10 pages` / `$5000` / `15 January` across 3 live runs. A shorter instruction paste once Confirmed `10 pages` because the words were verbatim. Local R6 covers that case. See D2 |
 | T7 number/date mismatch | **Pass (unit)** | R3 digit-boundary/comma/modal-may cases in `tests/verification.test.ts` |
-| T8 Groq forced failure → Gemini | `NEEDS_MANUAL_CHECK` | Prod env contains `GEMINI_API_KEY` (Production, Secret); Groq proven live via Vercel function logs (`provider=groq`). Forced-fallback proof requires a local run with the key in `.env.local` + `FORCE_GROQ_FAIL=1` (flags are inert in production by design) |
+| T8 Groq forced failure → Gemini | **Pass (live logs)** | Production logs 21 Dec 2026: `provider=gemini fallbackFrom=groq fallbackReasons=groq:http_429`. Forced `FORCE_GROQ_FAIL` remains inert in production by design |
 | T9 both providers down | **Pass** | Pre-key production deployment served heuristic `200` (verified live); forced-fail heuristic cases in `tests/backend.test.ts` |
 | T10 partial reply | **Pass (design)** | Round 3 design note: `docs/REPLY_DIFF_DESIGN.md` (not shipped in Round 2, correctly unclaimed) |
 | T11 refresh/corrupt storage | `NEEDS_MANUAL_CHECK` | Storage shape-validation covered by unit tests; browser refresh/corrupt-key run pending |
@@ -108,5 +110,5 @@ Executed against production (`https://briefready-sandy-eta.vercel.app`, prompt `
 | Context-aware fields (reviewer input) | **Pass** | Website input: Purpose/Assets/Content status/Mobile/Budget/Deadline extracted; missing only Pages + Hosting; no generic Target audience. Branding sample: no Pages leakage |
 | Zero-gap fixture | **Pass with note** | Core fields Confirmed (6–8 items across runs), vague empty; LLM may additionally ask Budget/Design style (both genuinely unstated in the fixture) — documented variance, not a defect |
 
-**Suites on this build:** `npm test` 44/44 · `npm run test:vitest` 30/30 · `npm run typecheck` clean · `npm run build` passes.
-**P0 defects open:** 0. **Manual remainder:** incognito browser pass (steps 2, 4–8, T11, T12, SH2a A1–A6) + local Gemini forced-fallback run.
+**Suites on this working tree:** `npm test` 55/55 · `npm run test:vitest` 30/30 · `npm run typecheck` clean · `npm run build` passes.
+**P0 defects open on production:** 2 (D1, D2) until the local verifier fix is deployed and retested on `DEPLOYED_URL`. **Manual remainder:** T11 corrupt-storage browser run, T12 keyboard, SH2a A1–A6, and a post-deploy retest of Judge step 3 / T4 / T6.

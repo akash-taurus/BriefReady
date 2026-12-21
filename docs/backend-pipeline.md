@@ -10,7 +10,7 @@
 - **Primary LLM:** Groq API (`openai/gpt-oss-120b`), `temperature: 0`, `reasoning_format: "parsed"`, `reasoning_effort: "low"`, JSON mode
 - **Fallback LLM:** Google Gemini API (`gemini-3.5-flash-lite`), `temperature: 0`, `responseMimeType: "application/json"`, `responseSchema`, `x-goog-api-key` header auth
 - **Offline Last-Resort Fallback:** Deterministic heuristic extractor (`lib/heuristic.ts`)
-- **Verification Gate:** Deterministic Quote-Verification Engine (`lib/verification.ts`, Rules R1–R5) using shared `normalize()` (`lib/normalize.ts`)
+- **Verification Gate:** Deterministic Quote-Verification Engine (`lib/verification.ts`, Rules R1–R6) using shared `normalize()` (`lib/normalize.ts`)
 
 ## Four-Step Pipeline
 
@@ -18,12 +18,12 @@
 2. **Structured Extraction + Fallback (`lib/providers.ts`):**
    - Calls Groq → on availability failure (`missing_key`, dev `forced_fail`, `timeout` at 15s, `network`, `429`, `5xx`, `401`/`403`) falls back to Gemini → on availability failure falls back to `runHeuristic()`.
    - Identical system prompt + user message (`<<<CLIENT TEXT>>>...<<</CLIENT TEXT>>>`) sent to both LLM providers.
-   - **Context-aware extraction (v1.1.0):** the prompt first classifies project type (website/app/branding/marketing/consultation) and extracts only type-relevant fields; the shared `detectProjectType()` in `lib/projectType.ts` also gates the heuristic's missing-field specs and the verifier wrapper's irrelevant-field policy. No fixed generic template (e.g. no Pages field forced onto branding/consultation projects).
+   - **Context-aware extraction (v1.2.1):** the prompt first classifies project type (website/app/branding/marketing/consultation) and extracts only type-relevant fields; the shared `detectProjectType()` in `lib/projectType.ts` also gates the heuristic's missing-field specs and the verifier wrapper's irrelevant-field policy. No fixed generic template (e.g. no Pages field forced onto branding/consultation projects).
    - **Certainty calibration (v1.2.1):** quote existence ≠ semantic commitment. Tentative options (considering/might/maybe/exploring), approximate deadlines (around/preferably/next month), and merely inferred audiences are downgraded to `unclear` in `verify()` even when their quote verifies verbatim; only committed facts with firm dates and explicitly stated audiences can be `confirmed`.
    - Single bounded Zod repair retry on malformed JSON or schema mismatch; second failure returns `502` (never forwards unvalidated JSON, never retries infinitely).
 3. **Deterministic Verification (`lib/verification.ts`):**
    - Runs **after** extraction + Zod validation and **before** returning JSON to the browser.
-   - Enforces R1 (empty/short quote rejected), R2 (normalized verbatim substring match), R3 (all numbers/dates in `value` and `numbersOrDates` must appear in `sourceQuote`), R4 (vague/subjective terms → `unclear`), R5 (unstated fields → `missing` / `"To be confirmed"`).
+   - Enforces R1 (empty/short quote rejected), R2 (normalized verbatim substring match), R3 (all numbers/dates in `value` and `numbersOrDates` must appear in `sourceQuote`), R4 (vague/subjective terms → `unclear`), R5 (unstated fields → `missing` / `"To be confirmed"`), R6 (quotes that appear only inside instruction-like text → `unverified`). Leftover lexicon hits are promoted to Unclear items when a provider lists `vagueTerms` without emitting those items.
 4. **Structured Response (`200 OK`):** Returns strictly typed `ExtractResponse` (`{ items, vagueTerms, missingFields, questions }`).
 
 ## Environment Variables (Server-Only)

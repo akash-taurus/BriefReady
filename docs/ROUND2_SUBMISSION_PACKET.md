@@ -17,7 +17,7 @@
 - [x] 2-step processing (Extracting → Verifying); nothing renders before deterministic verification completes
 - [x] Split-screen Evidence Lens: original request with quote highlights beside a grouped audit (Confirmed / Unclear / Missing — To be confirmed)
 - [x] Context-aware extraction by project type (website/app/branding/marketing/consultation) — type-relevant fields only, no fixed generic template
-- [x] Quote-Verification Engine (R1–R5): every Confirmed item cites an exact verbatim quote; numbers/dates cross-checked; vague wording marked Unclear; unstated fields become “To be confirmed”
+- [x] Quote-Verification Engine (R1–R6): every Confirmed item cites an exact verbatim quote; numbers/dates cross-checked; vague wording marked Unclear; instruction-only quotes stay Unverified; leftover vague terms become Unclear items; unstated fields become “To be confirmed”
 - [x] Bidirectional highlighting (click item ⇄ highlight, keyboard accessible, duplicate quotes activate first, missing items pulse instead of mis-highlighting)
 - [x] Editable brief + deliverables checklist; user edits tagged “Edited by user”, distinct from client quotes
 - [x] Copy-ready outputs: separate **Copy for WhatsApp/Email** (plain numbered questions) and **Copy Brief** (full brief with evidence)
@@ -28,7 +28,7 @@
 ## Technology & implementation details
 
 - **Stack:** Next.js (App Router) + React + TypeScript on Vercel; Zod schema gate; Vitest + tsx test suites; UI styling from the `design-system/` tokens in `app/globals.css` (no Tailwind/shadcn runtime dependency in the shipped build).
-- **Pipeline:** `Raw Input → Context-aware structured extraction (prompt v1.1.0; Groq openai/gpt-oss-120b primary, Gemini gemini-3.5-flash-lite fallback, offline heuristic last resort) → Zod validation (1 bounded repair retry) → Deterministic Quote Verification R1–R5 → Verified UI render`.
+- **Pipeline:** `Raw Input → Context-aware structured extraction (prompt v1.2.1; Groq openai/gpt-oss-120b primary, Gemini gemini-3.5-flash-lite fallback, offline heuristic last resort) → Zod validation (1 bounded repair retry) → Deterministic Quote Verification R1–R6 → Verified UI render`.
 - **Verification (the core):** normalized verbatim substring matching (`originalText.includes(normalize(quote))`), empty/short-quote rejection, number/date cross-checks inside the quote, vague-lexicon flagging to Unclear, unstated fields fail-closed to “To be confirmed”. Quotes are always displayed beside Confirmed items for human review.
 - **Data/privacy:** no accounts, no database; drafts only in browser `localStorage`; API keys server-side only; pasted text is sent to the AI provider from the server route when LLM extraction is active (UI warns users to omit sensitive data); nothing is auto-sent.
 - **Frontend:** single-page split-screen workspace (Evidence Lens), Audit ⇄ Editable Brief views, checklist editor, prioritised client questions, copy actions, mobile tabs, dark mode.

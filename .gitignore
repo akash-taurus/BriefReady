@@ -8,3 +8,6 @@ dist/
 .vercel/
 *.log
 .obsidian/
+# Local reference download (another team's project) — never commit
+BriefReady-main/
+_local_untracked_backup/

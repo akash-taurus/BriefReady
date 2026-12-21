@@ -1,5 +1,5 @@
 /**
- * BriefReady — Quote-Verification Engine (Rules R1–R5)
+ * BriefReady — Quote-Verification Engine (Rules R1–R6)
  * Owner: Mayank Kumar Chauhan (Verification & Core Logic)
  *
  * Integrated composition:
@@ -82,6 +82,13 @@ const VAGUE_TERM_REGEX = new RegExp(
   ).join("|")})\\b`,
   "i",
 );
+
+/** Instruction-like clauses are untrusted data, never a client commitment. */
+const INSTRUCTION_PATTERN =
+  /\b(?:ignore|disregard)\b[\s\S]{0,80}\b(?:rules?|instructions?)\b|\bmark\b[\s\S]{0,80}\b(?:as\s+)?confirmed\b|\bmade-up quotes?\b/i;
+
+const PURPOSE_QUOTE_PATTERN =
+  /\b(?:purpose|goals?|objectives?|enquir(?:y|ies)|inquir(?:y|ies)|leads?|sales?|contact us|helps?\s+(?:potential\s+)?customers?|showcase|inform|explain\w*|describ\w*)\b/i;
 
 /** Finds all vague terms from the lexicon present in `text` (word-boundary). */
 export function findVagueTerms(text: string): string[] {
@@ -215,6 +222,12 @@ function verifySingleItem(
     return buildUnresolvedItem(item, "unverified");
   }
 
+  // R6: A verbatim quote that appears only inside instruction-like text is
+  // not a client requirement. "confirm 10 pages" must never become Confirmed.
+  if (quoteOccursOnlyInInstruction(normalizedOriginal, normalizedQuote)) {
+    return buildUnresolvedItem(item, "unverified");
+  }
+
   // R3: Every number/date token (declared or extracted from value) must exist in quote.
   const declaredTokens = sanitizeDeclaredTokens(item.numbersOrDates);
   const defensiveTokens = extractDefensiveTokens(item.value);
@@ -251,7 +264,16 @@ function verifySingleItem(
       String(item.sourceQuote ?? "")
     );
   const inferredAudience = isAudienceField && !hasExplicitAudience;
-  if (VAGUE_TERM_REGEX.test(item.value) || isTentative || hasApproxDeadline || inferredAudience) {
+  const isPurposeField = /purpose|contact\s+goal/.test(lowerField);
+  const inferredPurpose =
+    isPurposeField && !PURPOSE_QUOTE_PATTERN.test(String(item.sourceQuote ?? ""));
+  if (
+    VAGUE_TERM_REGEX.test(item.value) ||
+    isTentative ||
+    hasApproxDeadline ||
+    inferredAudience ||
+    inferredPurpose
+  ) {
     return {
       id: item.id,
       field: item.field,
@@ -390,6 +412,101 @@ function appendUnique(target: string[], candidate: string, seen: Set<string>): v
   target.push(trimmed);
 }
 
+function quoteOccursOnlyInInstruction(
+  normalizedOriginal: string,
+  normalizedQuote: string,
+): boolean {
+  const sentences = normalizedOriginal
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+  const hits = sentences.filter((sentence) => sentence.includes(normalizedQuote));
+  if (hits.length === 0) {
+    return (
+      INSTRUCTION_PATTERN.test(normalizedOriginal) &&
+      normalizedOriginal.includes(normalizedQuote)
+    );
+  }
+  return hits.every((sentence) => INSTRUCTION_PATTERN.test(sentence));
+}
+
+function findOriginalTermQuote(originalText: string, term: string): string | null {
+  const pattern = new RegExp(
+    `\\b${escapeRegex(term).replace(/\s+/g, "\\s+")}\\b`,
+    "i",
+  );
+  const match = originalText.match(pattern);
+  return match?.[0] ?? null;
+}
+
+function termAlreadyCited(items: BriefItem[], termQuote: string): boolean {
+  const normalizedTerm = normalize(termQuote);
+  return items.some(
+    (item) =>
+      (item.status === "unclear" || item.status === "confirmed") &&
+      item.sourceQuote != null &&
+      normalize(item.sourceQuote).includes(normalizedTerm),
+  );
+}
+
+/**
+ * Groq/Gemini sometimes list vagueTerms without emitting Unclear items.
+ * Promote any leftover lexicon hit so the audit always shows modern/quickly
+ * as Unclear, matching the heuristic path and the judge script.
+ */
+function promoteLeftoverVagueTerms(
+  items: BriefItem[],
+  vagueTerms: readonly string[],
+  originalText: string,
+): BriefItem[] {
+  const next = [...items];
+  let added = 0;
+  for (const term of vagueTerms) {
+    const termQuote = findOriginalTermQuote(originalText, term);
+    if (!termQuote || termAlreadyCited(next, termQuote)) continue;
+    added += 1;
+    next.push({
+      id: `vague-${added}`,
+      field: `Style / Clarity: "${termQuote}"`,
+      value: termQuote,
+      status: "unclear",
+      sourceQuote: termQuote,
+      numbersOrDates: [],
+    });
+  }
+  return next;
+}
+
+function questionTopic(question: string): string | null {
+  const normalized = normalize(question);
+  if (/\b(content|copy|assets?|photos?|images?|logo)\b/.test(normalized)) {
+    return "content";
+  }
+  if (/\b(mobile|responsive)\b/.test(normalized)) return "mobile";
+  if (/\b(deadline|timeline|launch)\b/.test(normalized)) return "deadline";
+  if (/\b(budget|price|cost)\b/.test(normalized)) return "budget";
+  if (/\b(hosting|domain)\b/.test(normalized)) return "hosting";
+  if (/\b(pages?|screens?)\b/.test(normalized)) return "pages";
+  if (/\b(design|style)\b/.test(normalized)) return "design";
+  if (/\b(purpose|goals?|objectives?)\b/.test(normalized)) return "purpose";
+  if (/\b(features?|integrations?)\b/.test(normalized)) return "features";
+  return null;
+}
+
+function dedupeQuestionsByTopic(questions: string[]): string[] {
+  const seenTopics = new Set<string>();
+  const result: string[] = [];
+  for (const question of questions) {
+    const topic = questionTopic(question);
+    if (topic) {
+      if (seenTopics.has(topic)) continue;
+      seenTopics.add(topic);
+    }
+    result.push(question);
+  }
+  return result;
+}
+
 /**
  * Verifies a full ExtractionResult against `originalText` and returns the
  * UI-safe ExtractResponse with final statuses, grounded vague terms, synced
@@ -453,7 +570,13 @@ export function verify(
     }
   }
 
-  const openItems = keptItems.filter((item) => item.status !== "confirmed");
+  const resolvedItems = promoteLeftoverVagueTerms(
+    keptItems,
+    vagueTerms,
+    originalText,
+  );
+
+  const openItems = resolvedItems.filter((item) => item.status !== "confirmed");
   const questions: string[] = [];
   const seenQuestions = new Set<string>();
 
@@ -514,9 +637,9 @@ export function verify(
   }
 
   return {
-    items: keptItems,
+    items: resolvedItems,
     vagueTerms,
     missingFields,
-    questions,
+    questions: dedupeQuestionsByTopic(questions),
   };
 }
