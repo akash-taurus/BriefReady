@@ -1,7 +1,7 @@
 # BriefReady — Backend & AI Pipeline (Packet #5 Technical Details)
 
 **Owner:** Sudhanshu Sharma — Backend & AI Pipeline (co-owned heuristic & verification contract with Mayank Kumar Chauhan)
-**Contract:** Frozen v1 [lib/types.ts](../lib/types.ts) (unmodified) · **Prompt version:** `1.1.0` (context-aware by project type — see `lib/projectType.ts`)
+**Contract:** Frozen v1 [lib/types.ts](../lib/types.ts) (unmodified) · **Prompt version:** `1.2.0` (context-aware by project type + certainty calibration — see `lib/projectType.ts`)
 
 ## Stack
 
@@ -19,6 +19,7 @@
    - Calls Groq → on availability failure (`missing_key`, dev `forced_fail`, `timeout` at 15s, `network`, `429`, `5xx`, `401`/`403`) falls back to Gemini → on availability failure falls back to `runHeuristic()`.
    - Identical system prompt + user message (`<<<CLIENT TEXT>>>...<<</CLIENT TEXT>>>`) sent to both LLM providers.
    - **Context-aware extraction (v1.1.0):** the prompt first classifies project type (website/app/branding/marketing/consultation) and extracts only type-relevant fields; the shared `detectProjectType()` in `lib/projectType.ts` also gates the heuristic's missing-field specs and the verifier wrapper's irrelevant-field policy. No fixed generic template (e.g. no Pages field forced onto branding/consultation projects).
+   - **Certainty calibration (v1.2.0):** quote existence ≠ semantic commitment. Tentative options (considering/might/maybe/exploring), approximate deadlines (around/preferably/next month), and merely inferred audiences are downgraded to `unclear` in `verify()` even when their quote verifies verbatim; only committed facts with firm dates and explicitly stated audiences can be `confirmed`.
    - Single bounded Zod repair retry on malformed JSON or schema mismatch; second failure returns `502` (never forwards unvalidated JSON, never retries infinitely).
 3. **Deterministic Verification (`lib/verification.ts`):**
    - Runs **after** extraction + Zod validation and **before** returning JSON to the browser.

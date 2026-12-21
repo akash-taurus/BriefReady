@@ -16,7 +16,13 @@
  */
 
 import { normalize } from "./normalize";
-import { detectProjectType, isIrrelevantMissingField } from "./projectType";
+import {
+  APPROX_DEADLINE_PATTERN,
+  TENTATIVE_PATTERN,
+  detectProjectType,
+  isGenericMissingField,
+  isIrrelevantMissingField,
+} from "./projectType";
 import {
   UNRESOLVED_VALUE,
   type BriefItem,
@@ -227,8 +233,25 @@ function verifySingleItem(
     declaredTokens,
   );
 
-  // R4: Verified quote, but value contains subjective/vague wording -> unclear.
-  if (VAGUE_TERM_REGEX.test(item.value)) {
+  // R4: Verified quote, but certainty does not match the wording -> unclear.
+  // Quote existence != semantic commitment: tentative options, approximate
+  // deadlines, and merely inferred audiences must never be Confirmed.
+  const isTentative =
+    TENTATIVE_PATTERN.test(item.value) ||
+    TENTATIVE_PATTERN.test(String(item.sourceQuote ?? ""));
+  const lowerField = item.field.toLowerCase();
+  const isDeadlineField = /deadline|timeline|launch/.test(lowerField);
+  const hasApproxDeadline =
+    isDeadlineField &&
+    (APPROX_DEADLINE_PATTERN.test(`${item.value} ${String(item.sourceQuote ?? "")}`) ||
+      /\b(next\s+(week|month)|end\s+of\s+(the\s+)?(week|month))\b/i.test(item.value));
+  const isAudienceField = /audience|target\s+user/.test(lowerField);
+  const hasExplicitAudience =
+    /\b(audience|customers?|clients?|users?|students?|founders?|homeowners?|parents?|children|teenagers?|seniors?|visitors?|business\s+owners?|small\s+businesses|local\s+businesses|businesses)\b/i.test(
+      String(item.sourceQuote ?? "")
+    );
+  const inferredAudience = isAudienceField && !hasExplicitAudience;
+  if (VAGUE_TERM_REGEX.test(item.value) || isTentative || hasApproxDeadline || inferredAudience) {
     return {
       id: item.id,
       field: item.field,
@@ -386,11 +409,21 @@ export function verify(
   // irrelevant to this project type (e.g. Pages on a branding job). Stated
   // facts (confirmed/unclear) are never removed.
   const projectType = detectProjectType(originalText);
+  // If purpose/audience is already stated by a verified item, a generic
+  // "Target audience" missing field is redundant — drop it and its question.
+  const hasStatedAudienceOrPurpose = verifiedItems.some(
+    (i) => /purpose|audience/i.test(i.field) && i.status !== "missing" && i.sourceQuote
+  );
   const isDropped = (item: BriefItem) =>
     (item.status === "missing" || item.status === "unverified") &&
-    isIrrelevantMissingField(item.field, projectType);
+    (isIrrelevantMissingField(item.field, projectType) ||
+      isGenericMissingField(item.field, projectType) ||
+      (hasStatedAudienceOrPurpose && /target\s+audience/i.test(item.field)));
   const keptItems = verifiedItems.filter((item) => !isDropped(item));
   const droppedFields = verifiedItems.filter(isDropped).map((i) => i.field);
+  if (hasStatedAudienceOrPurpose && !droppedFields.includes("Target audience")) {
+    droppedFields.push("Target audience");
+  }
 
   const vagueTerms: string[] = [];
   const seenVague = new Set<string>();
@@ -407,7 +440,11 @@ export function verify(
   const missingFields: string[] = [];
   const seenMissing = new Set<string>();
   for (const field of extraction.missingFields) {
-    if (isIrrelevantMissingField(field, projectType)) continue;
+    if (
+      isIrrelevantMissingField(field, projectType) ||
+      isGenericMissingField(field, projectType) ||
+      (hasStatedAudienceOrPurpose && /target\s+audience/i.test(field))
+    ) continue;
     appendUnique(missingFields, field, seenMissing);
   }
   for (const item of keptItems) {
@@ -427,11 +464,26 @@ export function verify(
       appendUnique(questions, q, seenQuestions);
     }
 
-    const priorityOrder: BriefItem[] = [
-      ...openItems.filter((i) => i.status === "missing"),
-      ...openItems.filter((i) => i.status === "unverified"),
-      ...openItems.filter((i) => i.status === "unclear"),
-    ];
+    // Fallback questions resolve the biggest blockers first: status group
+    // (missing > unverified > unclear), then field impact (deadline/scope/
+    // content/budget before design/hosting polish).
+    const statusRank: Record<string, number> = { missing: 0, unverified: 1, unclear: 2 };
+    const impactRank = (item: BriefItem): number => {
+      const f = item.field.toLowerCase();
+      if (/deadline|timeline|launch/.test(f)) return 0;
+      if (/page|screen|deliverable|scope|flow/.test(f)) return 1;
+      if (/content|copy|asset/.test(f)) return 2;
+      if (/budget|price/.test(f)) return 3;
+      if (/purpose|objective|goal|platform|campaign/.test(f)) return 4;
+      if (/audience/.test(f)) return 5;
+      if (/design|mobile|hosting|domain|style/.test(f)) return 6;
+      return 7;
+    };
+    const priorityOrder: BriefItem[] = [...openItems].sort(
+      (a, b) =>
+        (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) ||
+        impactRank(a) - impactRank(b)
+    );
 
     for (const item of priorityOrder) {
       const normalizedField = normalize(item.field);

@@ -40,7 +40,7 @@ Shipped in Round 2. API-level and unit verification evidence is recorded in [`do
 
 ```text
 Raw Input (Browser)
-  └─► 1. Structured JSON Extraction: POST /api/extract (context-aware by project type, prompt v1.1.0; Groq GPT-OSS 120B → Gemini Flash → Heuristic)
+  └─► 1. Structured JSON Extraction: POST /api/extract (context-aware by project type, prompt v1.2.0; Groq GPT-OSS 120B → Gemini Flash → Heuristic)
         └─► 2. Schema Gate: Zod validation (lib/types.ts)
               └─► 3. Deterministic Quote Verification: verify() rules R1–R5 (code, not prompt)
                     └─► 4. UI Render: Verified BriefItem[] + prioritised client questions
@@ -106,7 +106,7 @@ npm run test:vitest  # Run Mayank's Vitest verification suite (__tests__)
 ## Disclosures
 
 - **Frameworks & Libraries:** Next.js (App Router), React, TypeScript, Zod, Vitest + tsx (tests). UI styling uses the `design-system/` tokens directly in `app/globals.css` (no Tailwind/shadcn runtime dependency in the shipped build).
-- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary — verified live in production function logs) and Google Gemini (`gemini-3.5-flash-lite` default, fallback configured in production env; forced-fallback live proof pending the local test in `docs/QA_TEST_LOG.md` §6), plus a deterministic offline heuristic extractor. Extraction prompt v1.1.0 (context-aware by project type).
+- **AI Models & APIs:** Groq (`openai/gpt-oss-120b` default, primary — verified live in production function logs) and Google Gemini (`gemini-3.5-flash-lite` default, fallback configured in production env; forced-fallback live proof pending the local test in `docs/QA_TEST_LOG.md` §6), plus a deterministic offline heuristic extractor. Extraction prompt v1.2.0 (context-aware by project type, with certainty calibration: tentative/approximate/inferred items are never Confirmed).
 - **Hosting:** Vercel.
 - **AI Coding Tools:** AI coding assistants were used during development for scaffolding, documentation, and test generation; all verification logic and QA results are validated against deterministic tests and live deployed behaviour.
 
