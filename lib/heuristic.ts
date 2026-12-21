@@ -42,6 +42,7 @@ const FEATURE_RULES: MatchRule[] = [
   { field: "Feature: Contact form", pattern: /\bcontact\s+form\b/i },
   { field: "Feature: Auth / Login", pattern: /\b(?:login|log\s+in|sign\s*up|auth(?:entication)?)\b/i },
   { field: "Feature: Payments", pattern: /\b(?:payments?|checkout|stripe|razorpay)\b/i },
+  { field: "Feature: Paid advertising", pattern: /\bpaid\s+(?:ads?|advertis\w+)\b/i },
   { field: "Feature: Booking", pattern: /\b(?:booking|appointments?|calendar)\b/i },
   { field: "Feature: CMS", pattern: /\b(?:cms|content\s+management)\b/i },
   { field: "Feature: Admin panel", pattern: /\badmin\s+(?:panel|dashboard)\b/i },

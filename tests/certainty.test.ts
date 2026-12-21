@@ -108,6 +108,16 @@ describe("certainty calibration (quote exists != semantic commitment)", () => {
     assert.equal(explicit.status, "confirmed");
   });
 
+  it("heuristic: tentative paid ads are extracted as Unclear, committed ads Confirmed", () => {
+    const tentative = "We are considering paid advertisements on social media.";
+    const t = verify(runHeuristic(tentative), tentative);
+    assert.equal(t.items.find((i) => i.field === "Feature: Paid advertising")?.status, "unclear");
+
+    const committed = "We will run paid advertisements on social media every month.";
+    const c = verify(runHeuristic(committed), committed);
+    assert.equal(c.items.find((i) => i.field === "Feature: Paid advertising")?.status, "confirmed");
+  });
+
   it("heuristic: tentative feature mentions stay Unclear", () => {
     const text = "We are considering a blog and payments later. The site is a 5-page website by 30 June.";
     const verified = verify(runHeuristic(text), text);
