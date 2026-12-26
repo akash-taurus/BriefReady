@@ -1,6 +1,6 @@
 # BriefReady
 
-**Team MakeNoMistakes** · CodeWarriors India 2026 (Round 2)  
+**Team MakeNoMistakes** · CodeWarriors India 2026 (Round 3 in progress)  
 **Turning messy client messages into evidence-grounded scoping briefs.**
 
 > **Core Guarantee:** No verbatim quote ⇒ never `Confirmed`. Zero silent AI assumptions.  
@@ -9,7 +9,15 @@
 - **Live App (Vercel):** https://briefready-sandy-eta.vercel.app (public link, no sign-in required)
 - **Source Repository:** https://github.com/akash-taurus/BriefReady.git
 - **Shared Data Contract:** [`lib/types.ts`](lib/types.ts)
-- **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)
+- **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md) · [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md)
+
+## Round 3 improvements (not marked live until QA Pass)
+
+These three improvements are implemented in the repo for the Round 3 window. They are **not** claimed as live on the public URL until Adhiraj records Pass on the deployed build:
+
+1. Reply re-analysis with quote-checked diffs and conflict choice
+2. Saved client job records in browser `localStorage` (`briefready:jobs:v1`)
+3. Markdown download, print / Save as PDF, and WhatsApp `.txt` intake
 
 ---
 
