@@ -15,6 +15,7 @@ import {
   createEmptyJob,
   isValidBriefItem,
   loadWorkspace,
+  removeJobFromWorkspace,
   saveWorkspace,
 } from "@/lib/storage";
 import type {
@@ -530,6 +531,18 @@ export function BriefReadyApp() {
     }));
   };
 
+  const handleDeleteJob = (id: string) => {
+    const next = removeJobFromWorkspace(workspace, id);
+    if (next === workspace) return;
+    setWorkspace(next);
+    saveWorkspace(next);
+    if (workspace.activeJobId === id) {
+      const nextActive =
+        next.jobs.find((job) => job.id === next.activeJobId) ?? null;
+      applyJob(nextActive);
+    }
+  };
+
   const handleUploadTxt = async (file: File) => {
     try {
       const raw = await file.text();
@@ -725,37 +738,39 @@ export function BriefReadyApp() {
         </div>
       </header>
 
-      <JobBar
-        jobs={workspace.jobs}
-        activeJobId={workspace.activeJobId}
-        onSelect={handleSelectJob}
-        onCreate={handleCreateJob}
-        onRename={handleRenameJob}
-        onStatusChange={handleStatusChange}
-      />
+      <div className="workspace-body">
+        <JobBar
+          jobs={workspace.jobs}
+          activeJobId={workspace.activeJobId}
+          onSelect={handleSelectJob}
+          onCreate={handleCreateJob}
+          onRename={handleRenameJob}
+          onStatusChange={handleStatusChange}
+          onDelete={handleDeleteJob}
+        />
 
-      <main
-        id="main-content"
-        className={phase === "review" ? "main-review" : "main-centered"}
-      >
-        {phase === "input" || phase === "processing" ? (
-          <InputPanel
-            value={originalText}
-            onChange={handleTextChange}
-            onAnalyze={handleAnalyze}
-            onRetry={handleAnalyze}
-            onCancel={handleCancelProcessing}
-            onClear={handleClear}
-            phase={phase}
-            processingStep={processingStep}
-            validationError={validationError}
-            apiError={apiError}
-            hasPreviousReview={items.length > 0}
-            onReturnToReview={() => setPhase("review")}
-            onUploadTxt={handleUploadTxt}
-            txtNotice={txtNotice}
-          />
-        ) : (
+        <main
+          id="main-content"
+          className={phase === "review" ? "main-review" : "main-centered"}
+        >
+          {phase === "input" || phase === "processing" ? (
+            <InputPanel
+              value={originalText}
+              onChange={handleTextChange}
+              onAnalyze={handleAnalyze}
+              onRetry={handleAnalyze}
+              onCancel={handleCancelProcessing}
+              onClear={handleClear}
+              phase={phase}
+              processingStep={processingStep}
+              validationError={validationError}
+              apiError={apiError}
+              hasPreviousReview={items.length > 0}
+              onReturnToReview={() => setPhase("review")}
+              onUploadTxt={handleUploadTxt}
+              txtNotice={txtNotice}
+            />
+          ) : (
           <>
             <SplitReview
               originalText={originalText}
@@ -804,8 +819,9 @@ export function BriefReadyApp() {
               outOfScope={outOfScope}
             />
           </>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
       {phase === "review" && (
         <div className="sticky-action-bar">
