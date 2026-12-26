@@ -26,9 +26,15 @@ import {
 import {
   UNRESOLVED_VALUE,
   type BriefItem,
+  type ConflictChoice,
+  type DiffKind,
   type ExtractResponse,
   type ExtractionResult,
+  type JobStatus,
+  type OutOfScopeItem,
   type RawBriefItem,
+  type ReplyDiff,
+  type ReplyDiffRow,
   type Status,
 } from "./types";
 
@@ -1040,4 +1046,1670 @@ export function verify(
     missingFields,
     questions: dedupeQuestionsByTopic(questions),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 Phase 1 — Pure Verification, Matching, Conflict & Out-of-Scope     */
+/* Helpers (independent of unresolved diffBrief / route integration contracts)*/
+/* -------------------------------------------------------------------------- */
+
+export type ItemMatchStrategy = "id" | "normalized_field";
+
+export interface ItemMatchResult {
+  item: BriefItem;
+  matchedBy: ItemMatchStrategy;
+}
+
+/**
+ * Matches an incoming item against `existingItems` deterministically:
+ * 1. Exact `id` match (when `incoming.id` is non-empty after trim)
+ * 2. Normalized `field` fallback (`normalize(existing.field) === normalize(incoming.field)`)
+ *
+ * `excludedIds` prevents matching the same existing item more than once during
+ * batch passes without mutating inputs.
+ */
+export function matchExistingItem(
+  existingItems: readonly BriefItem[],
+  incoming: Pick<BriefItem, "id" | "field">,
+  excludedIds?: ReadonlySet<string>,
+): ItemMatchResult | null {
+  const incomingId = incoming.id.trim();
+  if (incomingId.length > 0) {
+    const byId = existingItems.find(
+      (item) => item.id === incoming.id && !excludedIds?.has(item.id),
+    );
+    if (byId) {
+      return { item: byId, matchedBy: "id" };
+    }
+  }
+
+  const normalizedIncomingField = normalize(incoming.field);
+  if (normalizedIncomingField.length === 0) {
+    return null;
+  }
+
+  const byField = existingItems.find(
+    (item) =>
+      !excludedIds?.has(item.id) &&
+      normalize(item.field) === normalizedIncomingField,
+  );
+  if (byField) {
+    return { item: byField, matchedBy: "normalized_field" };
+  }
+
+  return null;
+}
+
+/** Returns true when the item was explicitly edited by the user. */
+export function isUserEditedItem(
+  item: Pick<BriefItem, "editedByUser">,
+): boolean {
+  return item.editedByUser === true;
+}
+
+/**
+ * Protects `editedByUser: true` items from accidental modification by always
+ * returning a fresh copy of `existing` when `existing.editedByUser === true`.
+ */
+export function protectUserEditedItem(
+  existing: BriefItem,
+  candidate: BriefItem,
+): BriefItem {
+  if (isUserEditedItem(existing)) {
+    return {
+      ...existing,
+      numbersOrDates: [...existing.numbersOrDates],
+    };
+  }
+  return {
+    ...candidate,
+    numbersOrDates: [...candidate.numbersOrDates],
+  };
+}
+
+export type ContradictionReason =
+  | "numeric_or_date_mismatch"
+  | "negation_mismatch"
+  | "value_mismatch";
+
+export interface ContradictionResult {
+  isConflict: boolean;
+  reason: ContradictionReason | null;
+  conflictNote: string | null;
+}
+
+const NEGATION_OR_EXCLUSION_PATTERN =
+  /\b(?:no|not|never|without|remov(?:e|ed|ing)|dropp?(?:ed|ing)?|exclud(?:e|ed|ing)|skipp?(?:ed|ing)?|cancell?(?:ed|ing)?|canceled|instead\s+of|replac(?:e|ed|ing)(?:\s+with)?|no\s+longer)\b|\bout of (?:scope|v1)\b/i;
+
+const ALTERNATIVE_SCOPE_PATTERN = /\b(?:or|versus|vs\.?)\b/i;
+
+const CANONICAL_MONTHS: Record<string, string> = {
+  jan: "january",
+  january: "january",
+  feb: "february",
+  february: "february",
+  mar: "march",
+  march: "march",
+  apr: "april",
+  april: "april",
+  may: "may",
+  jun: "june",
+  june: "june",
+  jul: "july",
+  july: "july",
+  aug: "august",
+  august: "august",
+  sep: "september",
+  sept: "september",
+  september: "september",
+  oct: "october",
+  october: "october",
+  nov: "november",
+  november: "november",
+  dec: "december",
+  december: "december",
+};
+
+const COMPARISON_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "is",
+  "are",
+  "be",
+  "will",
+  "for",
+  "of",
+  "to",
+  "with",
+  "on",
+  "in",
+  "by",
+  "at",
+  "and",
+  "or",
+  "as",
+]);
+
+interface ComparisonAtoms {
+  numbers: Set<string>;
+  months: Set<string>;
+  currencies: Set<string>;
+  words: Set<string>;
+}
+
+function isFourDigitYear(token: string): boolean {
+  return /^(?:19|20)\d{2}$/.test(token);
+}
+
+function setsDiffer<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a.size === 0 || b.size === 0) return false;
+  const aHasExtra = [...a].some((entry) => !b.has(entry));
+  const bHasExtra = [...b].some((entry) => !a.has(entry));
+  return aHasExtra && bHasExtra;
+}
+
+function monthsConflict(
+  existingMonths: ReadonlySet<string>,
+  incomingMonths: ReadonlySet<string>,
+): boolean {
+  if (existingMonths.size === 0 || incomingMonths.size === 0) return false;
+  return (
+    [...existingMonths].some((m) => !incomingMonths.has(m)) ||
+    [...incomingMonths].some((m) => !existingMonths.has(m))
+  );
+}
+
+function numbersConflict(
+  existing: ComparisonAtoms,
+  incoming: ComparisonAtoms,
+): boolean {
+  if (existing.numbers.size === 0 || incoming.numbers.size === 0) {
+    return false;
+  }
+
+  const extraInExisting = [...existing.numbers].filter(
+    (n) => !incoming.numbers.has(n),
+  );
+  const extraInIncoming = [...incoming.numbers].filter(
+    (n) => !existing.numbers.has(n),
+  );
+  if (extraInExisting.length === 0 && extraInIncoming.length === 0) {
+    return false;
+  }
+
+  const bothHaveSameMonths =
+    existing.months.size > 0 &&
+    incoming.months.size > 0 &&
+    !monthsConflict(existing.months, incoming.months);
+  const existingHasYear = [...existing.numbers].some(isFourDigitYear);
+  const incomingHasYear = [...incoming.numbers].some(isFourDigitYear);
+
+  // Allow pure missing-year clarification (e.g. "30 June" <-> "30 June 2026")
+  // when months match and no other numeric tokens differ.
+  const onlyBenignYearAdded =
+    bothHaveSameMonths &&
+    extraInExisting.length === 0 &&
+    !existingHasYear &&
+    extraInIncoming.every(isFourDigitYear);
+  const onlyBenignYearOmitted =
+    bothHaveSameMonths &&
+    extraInIncoming.length === 0 &&
+    !incomingHasYear &&
+    extraInExisting.every(isFourDigitYear);
+
+  return !(onlyBenignYearAdded || onlyBenignYearOmitted);
+}
+
+function isSubset<T>(subset: ReadonlySet<T>, superset: ReadonlySet<T>): boolean {
+  for (const entry of subset) {
+    if (!superset.has(entry)) return false;
+  }
+  return true;
+}
+
+function extractComparisonAtoms(item: BriefItem): ComparisonAtoms {
+  const normValue = normalize(item.value);
+  const numbers = new Set<string>();
+  const months = new Set<string>();
+  const currencies = new Set<string>();
+  const words = new Set<string>();
+
+  for (const match of normValue.match(/[$€£¥₹]/g) ?? []) {
+    currencies.add(match);
+  }
+
+  const rawTokens = [
+    ...extractDefensiveTokens(item.value),
+    ...sanitizeDeclaredTokens(item.numbersOrDates),
+  ];
+
+  for (const token of rawTokens) {
+    const normToken = normalize(token);
+    for (const numMatch of normToken.match(
+      /(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:am|pm|[kmbt])?/g,
+    ) ?? []) {
+      let compact = numMatch.replace(/,/g, "");
+      if (compact.startsWith(".")) {
+        compact = `0${compact}`;
+      }
+      numbers.add(compact);
+    }
+    for (const wordMatch of normToken.match(/\b[a-z]+\b/g) ?? []) {
+      const canonicalMonth = CANONICAL_MONTHS[wordMatch];
+      if (canonicalMonth) {
+        months.add(canonicalMonth);
+      }
+    }
+  }
+
+  for (const word of normValue.split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length < 2) continue;
+    if (/^\d+(?:st|nd|rd|th|am|pm|[kmbt])?$/.test(word)) continue;
+    if (CANONICAL_MONTHS[word]) continue;
+    if (COMPARISON_STOPWORDS.has(word)) continue;
+    const stemmed = word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word;
+    words.add(stemmed);
+  }
+
+  return { numbers, months, currencies, words };
+}
+
+/** Formats a deterministic human-readable conflict note for `ReplyDiffRow`. */
+export function buildConflictNote(
+  existing: Pick<BriefItem, "value" | "editedByUser">,
+  incomingValue: string,
+): string {
+  if (isUserEditedItem(existing)) {
+    return `You set ${existing.value}; client reply says ${incomingValue}`;
+  }
+  return `Confirmed as ${existing.value}; client reply says ${incomingValue}`;
+}
+
+/**
+ * Detects whether a verified incoming item contradicts an existing Confirmed or
+ * user-edited item. Never treats unresolved (`missing` / `unverified` /
+ * `UNRESOLVED_VALUE`) inputs as contradictions.
+ */
+export function detectItemContradiction(
+  existing: BriefItem,
+  incoming: BriefItem,
+): ContradictionResult {
+  const existingCommitted =
+    (existing.status === "confirmed" || isUserEditedItem(existing)) &&
+    existing.value.trim().length > 0 &&
+    existing.value !== UNRESOLVED_VALUE;
+  const incomingGrounded =
+    (incoming.status === "confirmed" || incoming.status === "unclear") &&
+    incoming.value.trim().length > 0 &&
+    incoming.value !== UNRESOLVED_VALUE;
+
+  if (!existingCommitted || !incomingGrounded) {
+    return { isConflict: false, reason: null, conflictNote: null };
+  }
+
+  const normExisting = normalize(existing.value);
+  const normIncoming = normalize(incoming.value);
+
+  const existingAtoms = extractComparisonAtoms(existing);
+  const incomingAtoms = extractComparisonAtoms(incoming);
+
+  if (
+    numbersConflict(existingAtoms, incomingAtoms) ||
+    monthsConflict(existingAtoms.months, incomingAtoms.months) ||
+    setsDiffer(existingAtoms.currencies, incomingAtoms.currencies)
+  ) {
+    return {
+      isConflict: true,
+      reason: "numeric_or_date_mismatch",
+      conflictNote: buildConflictNote(existing, incoming.value),
+    };
+  }
+
+  if (normExisting === normIncoming) {
+    return { isConflict: false, reason: null, conflictNote: null };
+  }
+
+  if (
+    NEGATION_OR_EXCLUSION_PATTERN.test(normExisting) !==
+    NEGATION_OR_EXCLUSION_PATTERN.test(normIncoming)
+  ) {
+    return {
+      isConflict: true,
+      reason: "negation_mismatch",
+      conflictNote: buildConflictNote(existing, incoming.value),
+    };
+  }
+
+  // Flag when a single agreed option is expanded into an unresolved
+  // alternative (e.g. "WordPress" -> "WordPress or Shopify"), while ignoring
+  // ordinary grammatical uses of "or" that add no new scope/option tokens.
+  const incomingIntroducesAlternative =
+    !ALTERNATIVE_SCOPE_PATTERN.test(normExisting) &&
+    ALTERNATIVE_SCOPE_PATTERN.test(normIncoming) &&
+    [...incomingAtoms.words].some((w) => !existingAtoms.words.has(w));
+  if (incomingIntroducesAlternative) {
+    return {
+      isConflict: true,
+      reason: "value_mismatch",
+      conflictNote: buildConflictNote(existing, incoming.value),
+    };
+  }
+
+  if (
+    normExisting.includes(normIncoming) ||
+    normIncoming.includes(normExisting)
+  ) {
+    return { isConflict: false, reason: null, conflictNote: null };
+  }
+
+  if (
+    existingAtoms.words.size > 0 &&
+    incomingAtoms.words.size > 0 &&
+    !isSubset(existingAtoms.words, incomingAtoms.words) &&
+    !isSubset(incomingAtoms.words, existingAtoms.words)
+  ) {
+    return {
+      isConflict: true,
+      reason: "value_mismatch",
+      conflictNote: buildConflictNote(existing, incoming.value),
+    };
+  }
+
+  return { isConflict: false, reason: null, conflictNote: null };
+}
+
+/**
+ * Minimal structural candidate accepted by pure out-of-scope verification
+ * without assuming an unreleased upstream extraction schema.
+ */
+export interface OutOfScopeCandidate {
+  id: string;
+  value: string;
+  sourceQuote: string | null;
+  status?: Status;
+  editedByUser?: boolean;
+}
+
+/**
+ * Verifies a single out-of-scope item strictly against `sourceText` by
+ * reusing `verifyItems()` (rules R1-R6). Never marks an out-of-scope item
+ * Confirmed without a valid verbatim quote in `sourceText`, preserves
+ * `editedByUser: true` values even when `status` is omitted, and never
+ * auto-promotes a previously `unclear` or `UNRESOLVED_VALUE` item to Confirmed
+ * simply on re-verification.
+ */
+export function verifyOutOfScopeItem(
+  candidate: OutOfScopeCandidate,
+  sourceText: string,
+): OutOfScopeItem {
+  if (candidate.editedByUser === true) {
+    return {
+      id: candidate.id,
+      value: candidate.value,
+      status: candidate.status ?? "unclear",
+      sourceQuote: candidate.sourceQuote,
+      editedByUser: true,
+    };
+  }
+
+  if (
+    candidate.value === UNRESOLVED_VALUE ||
+    candidate.value.trim().length === 0
+  ) {
+    return {
+      id: candidate.id,
+      value: UNRESOLVED_VALUE,
+      status: candidate.status === "unverified" ? "unverified" : "missing",
+      sourceQuote: null,
+    };
+  }
+
+  const raw: RawBriefItem = {
+    id: candidate.id,
+    field: "Out of scope",
+    value: candidate.value,
+    proposedStatus: "confirmed",
+    sourceQuote: candidate.sourceQuote,
+    numbersOrDates: [],
+  };
+  const [verified] = verifyItems([raw], sourceText);
+
+  if (verified.status === "missing" || verified.status === "unverified") {
+    const status =
+      candidate.sourceQuote == null && candidate.status === "unverified"
+        ? "unverified"
+        : verified.status;
+    return {
+      id: verified.id,
+      value: UNRESOLVED_VALUE,
+      status,
+      sourceQuote: null,
+    };
+  }
+
+  const finalStatus: Status =
+    candidate.status === "unclear" && verified.status === "confirmed"
+      ? "unclear"
+      : verified.status;
+
+  return {
+    id: verified.id,
+    value: verified.value,
+    status: finalStatus,
+    sourceQuote: verified.sourceQuote,
+    ...(candidate.editedByUser !== undefined
+      ? { editedByUser: candidate.editedByUser }
+      : {}),
+  };
+}
+
+/** Pure batch out-of-scope verifier against the supplied `sourceText`. */
+export function verifyOutOfScopeItems(
+  candidates: readonly OutOfScopeCandidate[],
+  sourceText: string,
+): OutOfScopeItem[] {
+  return candidates.map((candidate) =>
+    verifyOutOfScopeItem(candidate, sourceText),
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 M3a — Deterministic Reply-Diff Engine (`diffBrief`)                */
+/* -------------------------------------------------------------------------- */
+
+export interface DiffBriefOptions {
+  existingOutOfScope?: readonly OutOfScopeItem[];
+  replyOutOfScope?: readonly OutOfScopeCandidate[];
+  jobStatus?: JobStatus;
+}
+
+function cloneBriefItem(item: BriefItem): BriefItem {
+  return {
+    ...item,
+    numbersOrDates: [...item.numbersOrDates],
+  };
+}
+
+function buildDiffRow(params: {
+  itemId: string;
+  field: string;
+  kind: DiffKind;
+  beforeValue: string;
+  afterValue: string;
+  beforeStatus: Status;
+  afterStatus: Status;
+  replyQuote: string | null;
+  conflictNote: string | null;
+  editedByUser: boolean;
+}): ReplyDiffRow {
+  return {
+    itemId: params.itemId,
+    field: params.field,
+    kind: params.kind,
+    beforeValue: params.beforeValue,
+    afterValue: params.afterValue,
+    beforeStatus: params.beforeStatus,
+    afterStatus: params.afterStatus,
+    replyQuote: params.replyQuote,
+    conflictNote: params.conflictNote,
+    editedByUser: params.editedByUser,
+  };
+}
+
+function verifyReplyItemsAgainstText(
+  replyItems: readonly RawBriefItem[],
+  replyText: string,
+): BriefItem[] {
+  const verifiedList = verifyItems([...replyItems], replyText);
+  return verifiedList.map((verified, index) => {
+    const raw = replyItems[index];
+    if (raw?.sourceQuote == null && raw?.proposedStatus !== "missing") {
+      return {
+        ...verified,
+        status: "unverified",
+        value: UNRESOLVED_VALUE,
+        sourceQuote: null,
+        numbersOrDates: [],
+      };
+    }
+    if (
+      verified.status === "confirmed" &&
+      raw?.proposedStatus === "unclear"
+    ) {
+      return {
+        ...verified,
+        status: "unclear",
+        numbersOrDates: [...verified.numbersOrDates],
+      };
+    }
+    return verified;
+  });
+}
+
+function significantFieldWords(text: string): string[] {
+  return normalize(text)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && w !== "the" && w !== "and" && w !== "for")
+    .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+}
+
+function fieldsCompatibleForConfirmedIdMatch(
+  existingField: string,
+  incomingField: string,
+): boolean {
+  const normA = normalize(existingField);
+  const normB = normalize(incomingField);
+  if (normA === normB) return true;
+
+  const hasColonA = normA.includes(":");
+  const hasColonB = normB.includes(":");
+  if (hasColonA && hasColonB) {
+    const [prefixA, ...restA] = normA.split(":");
+    const [prefixB, ...restB] = normB.split(":");
+    if (prefixA.trim() !== prefixB.trim()) {
+      return false;
+    }
+    const wordsA = new Set(significantFieldWords(restA.join(":")));
+    const wordsB = significantFieldWords(restB.join(":"));
+    return wordsB.some((word) => wordsA.has(word));
+  }
+
+  const wordsA = new Set(significantFieldWords(existingField));
+  const wordsB = significantFieldWords(incomingField);
+  if (wordsB.some((word) => wordsA.has(word))) {
+    return true;
+  }
+
+  const topicA = fieldTopic(existingField);
+  const topicB = fieldTopic(incomingField);
+  return (
+    topicA === topicB &&
+    topicA !== "features" &&
+    !hasColonA &&
+    !hasColonB
+  );
+}
+
+function matchItemForDiff(
+  existingItems: readonly BriefItem[],
+  incoming: Pick<BriefItem, "id" | "field">,
+  excludedIds: ReadonlySet<string>,
+  jobStatus?: JobStatus,
+): ItemMatchResult | null {
+  if (jobStatus !== "confirmed") {
+    return matchExistingItem(existingItems, incoming, excludedIds);
+  }
+
+  // On confirmed jobs, independent extractions of later scope-addition messages
+  // often reuse positional IDs ("item-1"). Only match by ID when fields are
+  // compatible, otherwise fall back to normalized field so unrelated confirmed
+  // items are never overwritten by ID collisions.
+  const incomingId = incoming.id.trim();
+  if (incomingId.length > 0) {
+    const byId = existingItems.find(
+      (item) =>
+        item.id === incoming.id &&
+        !excludedIds.has(item.id) &&
+        fieldsCompatibleForConfirmedIdMatch(item.field, incoming.field),
+    );
+    if (byId) {
+      return { item: byId, matchedBy: "id" };
+    }
+  }
+
+  const normalizedIncomingField = normalize(incoming.field);
+  if (normalizedIncomingField.length === 0) {
+    return null;
+  }
+
+  const byField = existingItems.find(
+    (item) =>
+      !excludedIds.has(item.id) &&
+      normalize(item.field) === normalizedIncomingField,
+  );
+  if (byField) {
+    return { item: byField, matchedBy: "normalized_field" };
+  }
+
+  return null;
+}
+
+function isDuplicateAddedItem(
+  addedItems: readonly BriefItem[],
+  incoming: BriefItem,
+): boolean {
+  const normField = normalize(incoming.field);
+  const normValue = normalize(incoming.value);
+  return addedItems.some(
+    (added) =>
+      added.id === incoming.id ||
+      (normalize(added.field) === normField &&
+        normalize(added.value) === normValue),
+  );
+}
+
+function allocateUniqueItemId(
+  preferredId: string,
+  usedIds: Set<string>,
+): string {
+  const base = preferredId.trim().length > 0 ? preferredId : "item";
+  if (!usedIds.has(base)) {
+    usedIds.add(base);
+    return base;
+  }
+  let counter = 1;
+  while (usedIds.has(`${base}-add-${counter}`)) {
+    counter += 1;
+  }
+  const unique = `${base}-add-${counter}`;
+  usedIds.add(unique);
+  return unique;
+}
+
+function resolveMatchedTransition(
+  existing: BriefItem,
+  incoming: BriefItem,
+  incomingWasProposedMissing: boolean,
+): { nextItem: BriefItem; row: ReplyDiffRow | null } {
+  const edited = isUserEditedItem(existing);
+
+  // Rule: editedByUser items are never silently overwritten; contradictions are
+  // surfaced as conflicts while preserving the user's item intact.
+  if (edited) {
+    const protectedItem = protectUserEditedItem(existing, existing);
+    const contradiction = detectItemContradiction(existing, incoming);
+    if (contradiction.isConflict) {
+      return {
+        nextItem: protectedItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "conflict",
+          beforeValue: existing.value,
+          afterValue: incoming.value,
+          beforeStatus: existing.status,
+          afterStatus: existing.status,
+          replyQuote: incoming.sourceQuote,
+          conflictNote: contradiction.conflictNote,
+          editedByUser: true,
+        }),
+      };
+    }
+
+    if (incoming.status === "confirmed") {
+      return {
+        nextItem: protectedItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: existing.status === "confirmed" ? "restated" : "still_open",
+          beforeValue: existing.value,
+          afterValue: existing.value,
+          beforeStatus: existing.status,
+          afterStatus: existing.status,
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: true,
+        }),
+      };
+    }
+
+    if (existing.status !== "confirmed" && !incomingWasProposedMissing) {
+      return {
+        nextItem: protectedItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "still_open",
+          beforeValue: existing.value,
+          afterValue: existing.value,
+          beforeStatus: existing.status,
+          afterStatus: existing.status,
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: true,
+        }),
+      };
+    }
+
+    return { nextItem: protectedItem, row: null };
+  }
+
+  // Missing / Unverified -> Confirmed ("answered") or still_open
+  if (existing.status === "missing" || existing.status === "unverified") {
+    if (incoming.status === "confirmed") {
+      const nextItem: BriefItem = {
+        id: existing.id,
+        field: existing.field,
+        value: incoming.value,
+        status: "confirmed",
+        sourceQuote: incoming.sourceQuote,
+        numbersOrDates: [...incoming.numbersOrDates],
+      };
+      return {
+        nextItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "answered",
+          beforeValue: existing.value,
+          afterValue: incoming.value,
+          beforeStatus: existing.status,
+          afterStatus: "confirmed",
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: false,
+        }),
+      };
+    }
+
+    if (incoming.status === "unclear") {
+      const nextItem: BriefItem = {
+        id: existing.id,
+        field: existing.field,
+        value: incoming.value,
+        status: "unclear",
+        sourceQuote: incoming.sourceQuote,
+        numbersOrDates: [...incoming.numbersOrDates],
+      };
+      return {
+        nextItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "still_open",
+          beforeValue: existing.value,
+          afterValue: incoming.value,
+          beforeStatus: existing.status,
+          afterStatus: "unclear",
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: false,
+        }),
+      };
+    }
+
+    const nextStatus: Status =
+      incoming.status === "unverified" ? "unverified" : existing.status;
+    const nextItem: BriefItem = {
+      id: existing.id,
+      field: existing.field,
+      value: UNRESOLVED_VALUE,
+      status: nextStatus,
+      sourceQuote: null,
+      numbersOrDates: [],
+    };
+    return {
+      nextItem,
+      row: buildDiffRow({
+        itemId: existing.id,
+        field: existing.field,
+        kind: "still_open",
+        beforeValue: existing.value,
+        afterValue: UNRESOLVED_VALUE,
+        beforeStatus: existing.status,
+        afterStatus: nextStatus,
+        replyQuote: null,
+        conflictNote: null,
+        editedByUser: false,
+      }),
+    };
+  }
+
+  // Unclear -> Confirmed ("clarified") or still_open
+  if (existing.status === "unclear") {
+    if (incoming.status === "confirmed") {
+      const nextItem: BriefItem = {
+        id: existing.id,
+        field: existing.field,
+        value: incoming.value,
+        status: "confirmed",
+        sourceQuote: incoming.sourceQuote,
+        numbersOrDates: [...incoming.numbersOrDates],
+      };
+      return {
+        nextItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "clarified",
+          beforeValue: existing.value,
+          afterValue: incoming.value,
+          beforeStatus: "unclear",
+          afterStatus: "confirmed",
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: false,
+        }),
+      };
+    }
+
+    if (incoming.status === "unclear") {
+      const nextItem: BriefItem = {
+        id: existing.id,
+        field: existing.field,
+        value: incoming.value,
+        status: "unclear",
+        sourceQuote: incoming.sourceQuote,
+        numbersOrDates: [...incoming.numbersOrDates],
+      };
+      return {
+        nextItem,
+        row: buildDiffRow({
+          itemId: existing.id,
+          field: existing.field,
+          kind: "still_open",
+          beforeValue: existing.value,
+          afterValue: incoming.value,
+          beforeStatus: "unclear",
+          afterStatus: "unclear",
+          replyQuote: incoming.sourceQuote,
+          conflictNote: null,
+          editedByUser: false,
+        }),
+      };
+    }
+
+    // Incoming reply failed verification or omitted quote: preserve existing
+    // unclear evidence rather than wiping out the original quote.
+    const preserved = cloneBriefItem(existing);
+    return {
+      nextItem: preserved,
+      row: buildDiffRow({
+        itemId: existing.id,
+        field: existing.field,
+        kind: "still_open",
+        beforeValue: existing.value,
+        afterValue: existing.value,
+        beforeStatus: "unclear",
+        afterStatus: "unclear",
+        replyQuote: null,
+        conflictNote: null,
+        editedByUser: false,
+      }),
+    };
+  }
+
+  // Confirmed -> restated or conflict (contradictory value becomes Unclear + note)
+  const contradiction = detectItemContradiction(existing, incoming);
+  if (contradiction.isConflict) {
+    const nextItem: BriefItem = {
+      id: existing.id,
+      field: existing.field,
+      value: existing.value,
+      status: "unclear",
+      sourceQuote: existing.sourceQuote,
+      numbersOrDates: [...existing.numbersOrDates],
+    };
+    return {
+      nextItem,
+      row: buildDiffRow({
+        itemId: existing.id,
+        field: existing.field,
+        kind: "conflict",
+        beforeValue: existing.value,
+        afterValue: incoming.value,
+        beforeStatus: "confirmed",
+        afterStatus: "unclear",
+        replyQuote: incoming.sourceQuote,
+        conflictNote: contradiction.conflictNote,
+        editedByUser: false,
+      }),
+    };
+  }
+
+  if (incoming.status === "confirmed") {
+    const nextItem: BriefItem = {
+      id: existing.id,
+      field: existing.field,
+      value: existing.value,
+      status: "confirmed",
+      sourceQuote: incoming.sourceQuote ?? existing.sourceQuote,
+      numbersOrDates: [...existing.numbersOrDates],
+    };
+    return {
+      nextItem,
+      row: buildDiffRow({
+        itemId: existing.id,
+        field: existing.field,
+        kind: "restated",
+        beforeValue: existing.value,
+        afterValue: existing.value,
+        beforeStatus: "confirmed",
+        afterStatus: "confirmed",
+        replyQuote: incoming.sourceQuote,
+        conflictNote: null,
+        editedByUser: false,
+      }),
+    };
+  }
+
+  // Existing Confirmed item not contradicted and not restated with a firm quote
+  // (e.g. synthetic missing item or vague non-conflicting mention) remains Confirmed.
+  return { nextItem: cloneBriefItem(existing), row: null };
+}
+
+function outOfScopeToBriefItem(item: OutOfScopeItem): BriefItem {
+  return {
+    id: item.id,
+    field: "Out of scope",
+    value: item.value,
+    status: item.status,
+    sourceQuote: item.sourceQuote,
+    numbersOrDates: extractDefensiveTokens(item.value),
+    ...(item.editedByUser !== undefined
+      ? { editedByUser: item.editedByUser }
+      : {}),
+  };
+}
+
+function findMatchingOutOfScopeIndex(
+  merged: readonly OutOfScopeItem[],
+  rawCandidate: OutOfScopeCandidate,
+): number {
+  const trimmedId = rawCandidate.id.trim();
+  if (trimmedId.length > 0) {
+    const byId = merged.findIndex((item) => item.id === rawCandidate.id);
+    if (byId >= 0) {
+      return byId;
+    }
+  }
+
+  if (
+    rawCandidate.value !== UNRESOLVED_VALUE &&
+    rawCandidate.value.trim().length > 0
+  ) {
+    const normalizedValue = normalize(rawCandidate.value);
+    const byValue = merged.findIndex(
+      (item) =>
+        item.value !== UNRESOLVED_VALUE &&
+        normalize(item.value) === normalizedValue,
+    );
+    if (byValue >= 0) {
+      return byValue;
+    }
+  }
+
+  return -1;
+}
+
+function mergeOutOfScopeItems(
+  existingOutOfScope: readonly OutOfScopeItem[],
+  replyOutOfScope: readonly OutOfScopeCandidate[],
+  replyText: string,
+): { outOfScope: OutOfScopeItem[]; rows: ReplyDiffRow[] } {
+  const merged = existingOutOfScope.map((item) => ({ ...item }));
+  const rows: ReplyDiffRow[] = [];
+  if (replyOutOfScope.length === 0) {
+    return { outOfScope: merged, rows };
+  }
+
+  const matchedExistingIndices = new Set<number>();
+
+  for (const rawCandidate of replyOutOfScope) {
+    const matchIndex = findMatchingOutOfScopeIndex(merged, rawCandidate);
+
+    // Skip duplicates already added or already transitioned in this reply batch.
+    if (
+      matchIndex >= existingOutOfScope.length ||
+      (matchIndex >= 0 && matchedExistingIndices.has(matchIndex))
+    ) {
+      continue;
+    }
+
+    const incoming = verifyOutOfScopeItem(rawCandidate, replyText);
+
+    if (matchIndex >= 0) {
+      matchedExistingIndices.add(matchIndex);
+      const current = merged[matchIndex];
+
+      if (current.editedByUser === true) {
+        const contradiction = detectItemContradiction(
+          outOfScopeToBriefItem(current),
+          outOfScopeToBriefItem(incoming),
+        );
+        if (contradiction.isConflict) {
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "conflict",
+              beforeValue: current.value,
+              afterValue: incoming.value,
+              beforeStatus: current.status,
+              afterStatus: current.status,
+              replyQuote: incoming.sourceQuote,
+              conflictNote: contradiction.conflictNote,
+              editedByUser: true,
+            }),
+          );
+        } else if (incoming.status === "confirmed") {
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: current.status === "confirmed" ? "restated" : "still_open",
+              beforeValue: current.value,
+              afterValue: current.value,
+              beforeStatus: current.status,
+              afterStatus: current.status,
+              replyQuote: incoming.sourceQuote,
+              conflictNote: null,
+              editedByUser: true,
+            }),
+          );
+        }
+        continue;
+      }
+
+      if (current.status === "missing" || current.status === "unverified") {
+        if (incoming.status === "confirmed") {
+          merged[matchIndex] = {
+            id: current.id,
+            value: incoming.value,
+            status: "confirmed",
+            sourceQuote: incoming.sourceQuote,
+          };
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "answered",
+              beforeValue: current.value,
+              afterValue: incoming.value,
+              beforeStatus: current.status,
+              afterStatus: "confirmed",
+              replyQuote: incoming.sourceQuote,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        } else if (incoming.status === "unclear") {
+          merged[matchIndex] = {
+            id: current.id,
+            value: incoming.value,
+            status: "unclear",
+            sourceQuote: incoming.sourceQuote,
+          };
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "still_open",
+              beforeValue: current.value,
+              afterValue: incoming.value,
+              beforeStatus: current.status,
+              afterStatus: "unclear",
+              replyQuote: incoming.sourceQuote,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        } else {
+          const nextStatus: Status =
+            incoming.status === "unverified" ? "unverified" : current.status;
+          merged[matchIndex] = {
+            id: current.id,
+            value: UNRESOLVED_VALUE,
+            status: nextStatus,
+            sourceQuote: null,
+          };
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "still_open",
+              beforeValue: current.value,
+              afterValue: UNRESOLVED_VALUE,
+              beforeStatus: current.status,
+              afterStatus: nextStatus,
+              replyQuote: null,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        }
+        continue;
+      }
+
+      if (current.status === "unclear") {
+        const sameValueAndQuote =
+          normalize(rawCandidate.value) === normalize(current.value) &&
+          normalize(rawCandidate.sourceQuote ?? "") ===
+            normalize(current.sourceQuote ?? "");
+
+        if (incoming.status === "confirmed" && !sameValueAndQuote) {
+          merged[matchIndex] = {
+            id: current.id,
+            value: incoming.value,
+            status: "confirmed",
+            sourceQuote: incoming.sourceQuote,
+          };
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "clarified",
+              beforeValue: current.value,
+              afterValue: incoming.value,
+              beforeStatus: "unclear",
+              afterStatus: "confirmed",
+              replyQuote: incoming.sourceQuote,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        } else if (
+          incoming.status === "confirmed" ||
+          incoming.status === "unclear"
+        ) {
+          const preservedStatus: Status = "unclear";
+          const nextValue =
+            sameValueAndQuote || rawCandidate.status === "unclear"
+              ? current.value
+              : incoming.value;
+          const nextQuote =
+            sameValueAndQuote || rawCandidate.status === "unclear"
+              ? current.sourceQuote
+              : incoming.sourceQuote;
+          merged[matchIndex] = {
+            id: current.id,
+            value: nextValue,
+            status: preservedStatus,
+            sourceQuote: nextQuote,
+          };
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "still_open",
+              beforeValue: current.value,
+              afterValue: nextValue,
+              beforeStatus: "unclear",
+              afterStatus: preservedStatus,
+              replyQuote: nextQuote,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        } else {
+          rows.push(
+            buildDiffRow({
+              itemId: current.id,
+              field: "Out of scope",
+              kind: "still_open",
+              beforeValue: current.value,
+              afterValue: current.value,
+              beforeStatus: "unclear",
+              afterStatus: "unclear",
+              replyQuote: null,
+              conflictNote: null,
+              editedByUser: false,
+            }),
+          );
+        }
+        continue;
+      }
+
+      // current.status === "confirmed"
+      const contradiction = detectItemContradiction(
+        outOfScopeToBriefItem(current),
+        outOfScopeToBriefItem(incoming),
+      );
+      if (contradiction.isConflict) {
+        merged[matchIndex] = { ...current, status: "unclear" };
+        rows.push(
+          buildDiffRow({
+            itemId: current.id,
+            field: "Out of scope",
+            kind: "conflict",
+            beforeValue: current.value,
+            afterValue: incoming.value,
+            beforeStatus: "confirmed",
+            afterStatus: "unclear",
+            replyQuote: incoming.sourceQuote,
+            conflictNote: contradiction.conflictNote,
+            editedByUser: false,
+          }),
+        );
+      } else if (incoming.status === "confirmed") {
+        merged[matchIndex] = {
+          ...current,
+          status: "confirmed",
+          sourceQuote: incoming.sourceQuote ?? current.sourceQuote,
+        };
+        rows.push(
+          buildDiffRow({
+            itemId: current.id,
+            field: "Out of scope",
+            kind: "restated",
+            beforeValue: current.value,
+            afterValue: current.value,
+            beforeStatus: "confirmed",
+            afterStatus: "confirmed",
+            replyQuote: incoming.sourceQuote,
+            conflictNote: null,
+            editedByUser: false,
+          }),
+        );
+      }
+      continue;
+    }
+
+    // Skip empty/UNRESOLVED_VALUE placeholders with no quote.
+    if (
+      (rawCandidate.value === UNRESOLVED_VALUE ||
+        rawCandidate.value.trim().length === 0) &&
+      rawCandidate.sourceQuote == null
+    ) {
+      continue;
+    }
+
+    merged.push({ ...incoming });
+    const addedKind: DiffKind =
+      incoming.status === "confirmed" || incoming.status === "unclear"
+        ? "added"
+        : "still_open";
+    rows.push(
+      buildDiffRow({
+        itemId: incoming.id,
+        field: "Out of scope",
+        kind: addedKind,
+        beforeValue: UNRESOLVED_VALUE,
+        afterValue: incoming.value,
+        beforeStatus: "missing",
+        afterStatus: incoming.status,
+        replyQuote: incoming.sourceQuote,
+        conflictNote: null,
+        editedByUser: false,
+      }),
+    );
+  }
+
+  return { outOfScope: merged, rows };
+}
+
+/**
+ * Deterministic reply-diff engine (M3a).
+ *
+ * Verifies incoming reply items strictly against `replyText` (never against
+ * the original brief), matches existing items by `id` then normalized `field`,
+ * applies `docs/REPLY_DIFF_DESIGN.md` transitions fail-closed, preserves
+ * `editedByUser` items, and guarantees summary counts equal actual row counts.
+ */
+export function diffBrief(
+  existingItems: readonly BriefItem[],
+  replyItems: readonly RawBriefItem[],
+  replyText: string,
+  options?: DiffBriefOptions,
+): ReplyDiff {
+  const verifiedIncoming = verifyReplyItemsAgainstText(replyItems, replyText);
+  const updatedByExistingIndex = new Map<number, BriefItem>();
+  const indexById = new Map<string, number>();
+  existingItems.forEach((item, index) => {
+    indexById.set(item.id, index);
+  });
+
+  const matchedExistingIds = new Set<string>();
+  const usedItemIds = new Set<string>(existingItems.map((item) => item.id));
+  const rows: ReplyDiffRow[] = [];
+  const addedItems: BriefItem[] = [];
+
+  for (let i = 0; i < verifiedIncoming.length; i += 1) {
+    const incoming = verifiedIncoming[i];
+    const raw = replyItems[i];
+    const match = matchItemForDiff(
+      existingItems,
+      incoming,
+      matchedExistingIds,
+      options?.jobStatus,
+    );
+
+    if (match) {
+      matchedExistingIds.add(match.item.id);
+      const existingIndex = indexById.get(match.item.id);
+      const { nextItem, row } = resolveMatchedTransition(
+        match.item,
+        incoming,
+        raw?.proposedStatus === "missing",
+      );
+      if (existingIndex !== undefined) {
+        updatedByExistingIndex.set(existingIndex, nextItem);
+      }
+      if (row) {
+        rows.push(row);
+      }
+      continue;
+    }
+
+    // Isolate synthetic missing fields emitted by reply extraction: an unmatched
+    // item with proposedStatus="missing" and null quote is not new client scope.
+    if (
+      incoming.status === "missing" &&
+      raw?.proposedStatus === "missing" &&
+      raw.sourceQuote == null
+    ) {
+      continue;
+    }
+
+    if (isDuplicateAddedItem(addedItems, incoming)) {
+      continue;
+    }
+
+    const clonedAdded = cloneBriefItem(incoming);
+    clonedAdded.id = allocateUniqueItemId(clonedAdded.id, usedItemIds);
+    addedItems.push(clonedAdded);
+
+    const addedKind: DiffKind =
+      clonedAdded.status === "confirmed" || clonedAdded.status === "unclear"
+        ? "added"
+        : "still_open";
+
+    rows.push(
+      buildDiffRow({
+        itemId: clonedAdded.id,
+        field: clonedAdded.field,
+        kind: addedKind,
+        beforeValue: UNRESOLVED_VALUE,
+        afterValue: clonedAdded.value,
+        beforeStatus: "missing",
+        afterStatus: clonedAdded.status,
+        replyQuote: clonedAdded.sourceQuote,
+        conflictNote: null,
+        editedByUser: false,
+      }),
+    );
+  }
+
+  const finalItems: BriefItem[] = [];
+  for (let i = 0; i < existingItems.length; i += 1) {
+    const existing = existingItems[i];
+    const updated = updatedByExistingIndex.get(i);
+    if (updated) {
+      finalItems.push(updated);
+      continue;
+    }
+
+    // Unaddressed existing items remain unchanged. Confirmed items stay Confirmed
+    // (no still_open row); unresolved items stay unresolved and are surfaced as still_open.
+    const preserved = cloneBriefItem(existing);
+    finalItems.push(preserved);
+
+    if (
+      preserved.status === "missing" ||
+      preserved.status === "unclear" ||
+      preserved.status === "unverified"
+    ) {
+      rows.push(
+        buildDiffRow({
+          itemId: preserved.id,
+          field: preserved.field,
+          kind: "still_open",
+          beforeValue: preserved.value,
+          afterValue: preserved.value,
+          beforeStatus: preserved.status,
+          afterStatus: preserved.status,
+          replyQuote: null,
+          conflictNote: null,
+          editedByUser: isUserEditedItem(preserved),
+        }),
+      );
+    }
+  }
+
+  finalItems.push(...addedItems);
+
+  const oosMerge = mergeOutOfScopeItems(
+    options?.existingOutOfScope ?? [],
+    options?.replyOutOfScope ?? [],
+    replyText,
+  );
+  rows.push(...oosMerge.rows);
+
+  return buildReplyDiff(replyText, rows, finalItems, oosMerge.outOfScope);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Round 3 M3b / M3e — Conflict Resolution & Summary Count Validation         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Pure summary-count helper (M3e).
+ * Counts exact transitions in `rows`; `added` and `restated` are excluded
+ * from the four `ReplyDiff` summary counters per the frozen contract.
+ */
+export function summarizeDiffRows(
+  rows: readonly ReplyDiffRow[],
+): Pick<ReplyDiff, "answered" | "clarified" | "conflicts" | "stillOpen"> {
+  let answered = 0;
+  let clarified = 0;
+  let conflicts = 0;
+  let stillOpen = 0;
+
+  for (const row of rows) {
+    switch (row.kind) {
+      case "answered":
+        answered += 1;
+        break;
+      case "clarified":
+        clarified += 1;
+        break;
+      case "conflict":
+        conflicts += 1;
+        break;
+      case "still_open":
+        stillOpen += 1;
+        break;
+      case "restated":
+      case "added":
+        break;
+    }
+  }
+
+  return { answered, clarified, conflicts, stillOpen };
+}
+
+function buildReplyDiff(
+  replyText: string,
+  rows: ReplyDiffRow[],
+  items: BriefItem[],
+  outOfScope: OutOfScopeItem[],
+): ReplyDiff {
+  return {
+    replyText,
+    rows,
+    ...summarizeDiffRows(rows),
+    items,
+    outOfScope,
+  };
+}
+
+/**
+ * Pure conflict resolver (M3b).
+ *
+ * Resolves a single `kind: "conflict"` row in `diff` according to `choice`
+ * (`"keep_current"` or `"accept_reply"`), re-verifying any accepted reply claim
+ * strictly against `diff.replyText` (R1-R6) and never silently overwriting
+ * `editedByUser` items with unverified claims. Returns a fresh `ReplyDiff`.
+ */
+export function applyConflictChoice(
+  diff: ReplyDiff,
+  itemId: string,
+  choice: ConflictChoice,
+): ReplyDiff {
+  const clonedRows = diff.rows.map((row) => ({ ...row }));
+  const clonedItems = diff.items.map(cloneBriefItem);
+  const clonedOutOfScope = diff.outOfScope.map((entry) => ({ ...entry }));
+
+  const rowIndex = clonedRows.findIndex(
+    (row) => row.itemId === itemId && row.kind === "conflict",
+  );
+  if (rowIndex < 0) {
+    return buildReplyDiff(
+      diff.replyText,
+      clonedRows,
+      clonedItems,
+      clonedOutOfScope,
+    );
+  }
+
+  const targetRow = clonedRows[rowIndex];
+  const itemIndex = clonedItems.findIndex((item) => item.id === itemId);
+  const targetItem = itemIndex >= 0 ? clonedItems[itemIndex] : undefined;
+  const oosIndex =
+    itemIndex < 0
+      ? clonedOutOfScope.findIndex((entry) => entry.id === itemId)
+      : -1;
+  const targetOos = oosIndex >= 0 ? clonedOutOfScope[oosIndex] : undefined;
+
+  if (choice === "keep_current") {
+    const resolvedKind: DiffKind =
+      targetRow.beforeStatus === "confirmed" ? "restated" : "still_open";
+
+    clonedRows[rowIndex] = {
+      ...targetRow,
+      kind: resolvedKind,
+      afterValue: targetRow.beforeValue,
+      afterStatus: targetRow.beforeStatus,
+      replyQuote: null,
+      conflictNote: null,
+    };
+
+    if (targetItem && itemIndex >= 0) {
+      clonedItems[itemIndex] = {
+        ...targetItem,
+        value: targetRow.beforeValue,
+        status: targetRow.beforeStatus,
+        numbersOrDates: [...targetItem.numbersOrDates],
+        ...(targetRow.editedByUser ? { editedByUser: true } : {}),
+      };
+    } else if (targetOos && oosIndex >= 0) {
+      clonedOutOfScope[oosIndex] = {
+        ...targetOos,
+        value: targetRow.beforeValue,
+        status: targetRow.beforeStatus,
+        ...(targetRow.editedByUser ? { editedByUser: true } : {}),
+      };
+    }
+
+    return buildReplyDiff(
+      diff.replyText,
+      clonedRows,
+      clonedItems,
+      clonedOutOfScope,
+    );
+  }
+
+  // choice === "accept_reply": verify proposed reply value and quote strictly
+  // against diff.replyText via R1-R6 so unverified/hallucinated claims can never pass.
+  const candidateRaw: RawBriefItem = {
+    id: targetRow.itemId,
+    field: targetRow.field,
+    value: targetRow.afterValue,
+    proposedStatus: "confirmed",
+    sourceQuote: targetRow.replyQuote,
+    numbersOrDates: extractDefensiveTokens(targetRow.afterValue),
+  };
+  const [verifiedReply] = verifyItems([candidateRaw], diff.replyText);
+
+  if (
+    verifiedReply.status === "missing" ||
+    verifiedReply.status === "unverified"
+  ) {
+    // Reject hallucinated/unverified reply claims. If the existing item is
+    // editedByUser, leave the user's item and conflict intact rather than
+    // overwriting user edits with UNRESOLVED_VALUE.
+    if (targetRow.editedByUser) {
+      return buildReplyDiff(
+        diff.replyText,
+        clonedRows,
+        clonedItems,
+        clonedOutOfScope,
+      );
+    }
+
+    clonedRows[rowIndex] = {
+      ...targetRow,
+      kind: "still_open",
+      afterValue: UNRESOLVED_VALUE,
+      afterStatus: verifiedReply.status,
+      replyQuote: null,
+      conflictNote: null,
+    };
+
+    if (targetItem && itemIndex >= 0) {
+      clonedItems[itemIndex] = {
+        id: targetItem.id,
+        field: targetItem.field,
+        value: UNRESOLVED_VALUE,
+        status: verifiedReply.status,
+        sourceQuote: null,
+        numbersOrDates: [],
+      };
+    } else if (targetOos && oosIndex >= 0) {
+      clonedOutOfScope[oosIndex] = {
+        id: targetOos.id,
+        value: UNRESOLVED_VALUE,
+        status: verifiedReply.status,
+        sourceQuote: null,
+      };
+    }
+
+    return buildReplyDiff(
+      diff.replyText,
+      clonedRows,
+      clonedItems,
+      clonedOutOfScope,
+    );
+  }
+
+  const nextKind: DiffKind =
+    verifiedReply.status === "unclear"
+      ? "still_open"
+      : targetRow.beforeStatus === "unclear"
+        ? "clarified"
+        : targetRow.beforeStatus === "missing" ||
+            targetRow.beforeStatus === "unverified"
+          ? "answered"
+          : "restated";
+
+  clonedRows[rowIndex] = {
+    ...targetRow,
+    kind: nextKind,
+    afterValue: verifiedReply.value,
+    afterStatus: verifiedReply.status,
+    replyQuote: verifiedReply.sourceQuote,
+    conflictNote: null,
+    editedByUser: false,
+  };
+
+  if (targetItem && itemIndex >= 0) {
+    clonedItems[itemIndex] = {
+      id: targetItem.id,
+      field: targetItem.field,
+      value: verifiedReply.value,
+      status: verifiedReply.status,
+      sourceQuote: verifiedReply.sourceQuote,
+      numbersOrDates: [...verifiedReply.numbersOrDates],
+      ...(targetItem.editedByUser !== undefined
+        ? { editedByUser: false }
+        : {}),
+    };
+  } else if (targetOos && oosIndex >= 0) {
+    clonedOutOfScope[oosIndex] = {
+      id: targetOos.id,
+      value: verifiedReply.value,
+      status: verifiedReply.status,
+      sourceQuote: verifiedReply.sourceQuote,
+      ...(targetOos.editedByUser !== undefined ? { editedByUser: false } : {}),
+    };
+  }
+
+  return buildReplyDiff(
+    diff.replyText,
+    clonedRows,
+    clonedItems,
+    clonedOutOfScope,
+  );
 }
