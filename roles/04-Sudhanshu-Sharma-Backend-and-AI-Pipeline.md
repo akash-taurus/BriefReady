@@ -63,3 +63,12 @@ Cut: repair-retry, log richness. **Never cut:** fallback chain, Zod, timeouts, s
 - [ ] `.env.example` complete; real keys only in `.env.local`/Vercel; zero keys in repo/client
 
 **Do not:** two divergent prompts per provider · retry schema failures forever · log full client messages · trust client-side guards.
+
+## Round 3 work (Sudhanshu Sharma)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- Reply extraction stays on `/api/extract`; quotes are checked against the reply.
+- WhatsApp `.txt` parser with timestamp stripping and the 12,000-character window.
+- Out-of-scope candidate extraction, verified before render.
+- Prompt `1.2.2`: conversational hedges go to `vagueTerms`, not separate audit items.

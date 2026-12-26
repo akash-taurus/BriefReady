@@ -9,15 +9,17 @@
 - **Live App (Vercel):** https://briefready-sandy-eta.vercel.app (public link, no sign-in required)
 - **Source Repository:** https://github.com/akash-taurus/BriefReady.git
 - **Shared Data Contract:** [`lib/types.ts`](lib/types.ts)
-- **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md) · [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md)
+- **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md) · [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md) · [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md)
 
 ## Round 3 improvements (not marked live until QA Pass)
 
-These three improvements are implemented in the repo for the Round 3 window. They are **not** claimed as live on the public URL until Adhiraj records Pass on the deployed build:
+These three improvements are implemented in the repo for the Round 3 window. They are **not** claimed as live on the public URL until Adhiraj records Pass on the deployed build. Member-level notes are in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
 
-1. Reply re-analysis with quote-checked diffs and conflict choice
-2. Saved client job records in browser `localStorage` (`briefready:jobs:v1`)
-3. Markdown download, print / Save as PDF, and WhatsApp `.txt` intake
+1. Reply re-analysis with quote-checked diffs and conflict choice — Mayank (`diffBrief`), Sudhanshu (reply extract), Keshav (UI), Shikhar (copy)
+2. Saved client job records in browser `localStorage` (`briefready:jobs:v1`) — Akash (types), Keshav (workspace UI), Mayank (scope-addition matching)
+3. Markdown download, print / Save as PDF, and WhatsApp `.txt` intake — Sudhanshu (parser and out-of-scope extract), Mayank (out-of-scope verify), Keshav (export UI), Shikhar (sign-off layout)
+
+Hinglish / code-mixed support remains a stretch goal and is not shipped.
 
 ---
 
@@ -38,7 +40,7 @@ All API, verification-engine, and unit-suite behaviours below are verified on th
 - [x] **Matte Graphite & Warm Paper SaaS UI:** Low-glare dark-first theme (`#151517` / `#1C1C1F`) with warm paper light mode (`#EFECE6` / `#F8F6F2`), View Transitions optical crossfade (`ThemeToggle`), custom `24x24` document-with-tick SVG mark + `BETA` pill, and symmetrical centered 5-step stepper (`1 Paste -> 5 Copy`).
 - [x] **Split-Screen Evidence Review & Bidirectional Highlighting:** Original client message on the left with `<mark>` quote highlights; grouped `Confirmed`, `Unclear`, and `Missing / To be confirmed` cards, Deliverables checklist, and Questions preview on the right (`SplitReview`, `AuditList`, `BriefEditor`, `QuestionsPanel`).
 - [x] **Deterministic Quote Verification (`verify()` R1–R6):** Rejects empty/short quotes (R1), hallucinated quotes (R2), number/date mismatches (R3), vague terms (R4), unstated fields (R5 -> `"To be confirmed"`), and instruction-only prompt injections (R6).
-- [x] **Context-Aware Fields & Certainty Calibration:** Classifies project type (`website`, `app`, `branding`, `marketing`, `consultation`) to avoid forcing irrelevant templates and keeps tentative, approximate, or inferred claims `Unclear` (`PROMPT_VERSION = "1.2.1"`).
+- [x] **Context-Aware Fields & Certainty Calibration:** Classifies project type (`website`, `app`, `branding`, `marketing`, `consultation`) to avoid forcing irrelevant templates and keeps tentative, approximate, or inferred claims `Unclear` (`PROMPT_VERSION = "1.2.2"`).
 - [x] **Inline Editing & Copy-Ready Outputs:** Edit any brief item or deliverable inline (`Edited by user` badge kept separate from original quotes) and copy via separate **Copy for WhatsApp / Email** (plain numbered text) and **Copy Brief** buttons.
 - [x] **Triple-Resilient Extraction & Local Persistence:** `Groq -> Gemini -> offline heuristic` fallback chain, browser-only `localStorage` draft recovery (`briefready:draft:v1`), and responsive `375px` mobile `Original | Brief & Audit` tabs.
 
@@ -132,12 +134,14 @@ npm run build        # Production build check (matches Vercel build)
 
 ---
 
-## Future Prospects / Round 3 Roadmap *(Planned — Not Shipped in Round 2)*
+## Future Prospects / Round 3 Roadmap
 
 ### Near-Term (Round 3)
-1. **Round-trip client reply re-analysis diffing:** Paste a client's follow-up reply to transition answered items (`Missing -> Confirmed`) with verbatim reply quotes without overwriting `Edited by user` fields ([`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)).
-2. **Saved client job records & statuses:** Multi-brief workspace tracking jobs across `Draft` / `Awaiting Client` / `Confirmed` without adding client logins.
-3. **Sign-off exports & intake:** One-click PDF/Markdown brief exports, WhatsApp `.txt` chat-export upload, and Hinglish / code-mixed normalisation.
+Implemented in this repo. Live claims wait for Adhiraj's deployed-URL Pass in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md). Owners are listed in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
+
+1. **Round-trip client reply re-analysis diffing:** Paste a client's follow-up reply to transition answered items (`Missing -> Confirmed`) with verbatim reply quotes without overwriting `Edited by user` fields ([`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)). Owners: Mayank, Sudhanshu, Keshav, Shikhar.
+2. **Saved client job records & statuses:** Multi-brief workspace tracking jobs across `Draft` / `Awaiting reply` / `Confirmed` without adding client logins. Owners: Akash, Keshav, Mayank.
+3. **Sign-off exports & intake:** Markdown download, print / Save as PDF, WhatsApp `.txt` chat-export upload, and explicit out-of-scope lines. Owners: Sudhanshu, Mayank, Keshav, Shikhar. Hinglish / code-mixed normalisation remains a stretch goal and is not shipped.
 
 ### Longer-Term
 - Optional cloud sync and shared workspaces for small 2–10 person studios.
@@ -149,9 +153,9 @@ npm run build        # Production build check (matches Vercel build)
 
 | Member | Role | Primary Ownership |
 |--------|------|-------------------|
-| **Akash Maheshwari** | Team Lead & Architecture | [`lib/types.ts`](lib/types.ts), architecture decisions, CI gate, Vercel deploy, final submission PDF |
-| **Keshav Bhandari** | Frontend Lead | Page shell, split-screen review architecture, brief editor, copy actions, `localStorage`, mobile tab layout |
-| **Shikhar Gupta** | UI/UX & Interactive Features | [`design-system/`](design-system/README.md) tokens, badge & highlight interaction specs, copy templates, A11y |
-| **Sudhanshu Sharma** | Backend & AI Pipeline | [`app/api/extract/route.ts`](app/api/extract/route.ts), [`lib/prompts.ts`](lib/prompts.ts), [`lib/providers.ts`](lib/providers.ts), Zod schemas, fallback chain |
-| **Mayank Kumar Chauhan** | Verification & Core Logic | [`lib/normalize.ts`](lib/normalize.ts), [`lib/verification.ts`](lib/verification.ts) (R1–R6), [`lib/heuristic.ts`](lib/heuristic.ts), verification unit suites |
-| **Adhiraj Thakur** | Research, QA, Docs & Frontend UI Redesign | Matte Graphite & Warm Paper SaaS UI redesign ([`app/globals.css`](app/globals.css), [`components/`](components/BriefReadyApp.tsx), unified composer, split-screen review polish, custom document-tick SVG logo), plus [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md), [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md), [`README.md`](README.md), and [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) |
+| **Akash Maheshwari** | Team Lead & Architecture | [`lib/types.ts`](lib/types.ts) Round 3 contracts (`JobRecord`, `ReplyDiff`, `OutOfScopeItem`), architecture decisions, CI gate, Vercel deploy, final submission PDF |
+| **Keshav Bhandari** | Frontend Lead | Page shell, split-screen review, brief editor, copy actions, Round 3 reply panel, job workspace, Markdown/print export, `.txt` upload, `localStorage` jobs |
+| **Shikhar Gupta** | UI/UX & Interactive Features | [`design-system/`](design-system/README.md) tokens, badge & highlight specs, Round 3 reply/job/sign-off copy in [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md) and [`lib/copy.ts`](lib/copy.ts) |
+| **Sudhanshu Sharma** | Backend & AI Pipeline | [`app/api/extract/route.ts`](app/api/extract/route.ts), [`lib/prompts.ts`](lib/prompts.ts) (`1.2.2`), [`lib/whatsapp.ts`](lib/whatsapp.ts), [`lib/outOfScopeExtract.ts`](lib/outOfScopeExtract.ts), fallback chain |
+| **Mayank Kumar Chauhan** | Verification & Core Logic | [`lib/verification.ts`](lib/verification.ts) (`verify`, `diffBrief`, hedge filtering), [`lib/heuristic.ts`](lib/heuristic.ts), verification unit suites |
+| **Adhiraj Thakur** | Research, QA, Docs & Frontend UI Redesign | Round 2 UI redesign, plus [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md), [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) T10–T14, [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md), [`README.md`](README.md) |

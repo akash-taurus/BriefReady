@@ -14,7 +14,12 @@ import {
   type RawBriefItem,
 } from "./types";
 import { findVagueTerms } from "./verification";
-import { detectProjectType, TENTATIVE_PATTERN, type ProjectType } from "./projectType";
+import {
+  APPROX_DEADLINE_PATTERN,
+  detectProjectType,
+  TENTATIVE_PATTERN,
+  type ProjectType,
+} from "./projectType";
 
 interface MatchRule {
   field: string;
@@ -40,6 +45,8 @@ const DELIVERABLE_RULES: MatchRule[] = [
 
 const FEATURE_RULES: MatchRule[] = [
   { field: "Feature: Contact form", pattern: /\bcontact\s+form\b/i },
+  { field: "Feature: Online ordering", pattern: /\bonline\s+order(?:ing)?\b/i },
+  { field: "Feature: Gallery", pattern: /\b(?:photo\s+)?gallery\b/i },
   { field: "Feature: Auth / Login", pattern: /\b(?:login|log\s+in|sign\s*up|auth(?:entication)?)\b/i },
   { field: "Feature: Payments", pattern: /\b(?:payments?|checkout|stripe|razorpay)\b/i },
   { field: "Feature: Paid advertising", pattern: /\bpaid\s+(?:ads?|advertis\w+)\b/i },
@@ -69,14 +76,14 @@ const CONTENT_OWNER_PATTERN =
   /\b(?:(?:i(?:'ll| will)|we(?:'ll| will)|client\s+will|you(?:'ll| will)|team\s+will|[\w]+(?:\s+[\w]+){0,6}\s+will)\s+(?:provide|send|share|write|supply|handle)\s+(?:all\s+|the\s+)?(?:final\s+)?(?:copy|copywriting|content|text|images|photos|assets|logo|branding|brand\s+images)(?:\s*(?:,|and)\s*(?:final\s+)?(?:copy|copywriting|content|text|images|photos|assets|logo|branding|brand\s+images))*|(?:copy|content|text|images|photos|assets)\s+(?:provided|ready|supplied|included))\b/i;
 
 const BUDGET_PATTERN =
-  /(?:(?:\$|€|£|₹|USD|EUR|GBP|INR|Rs\.?)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|K|lakh|lakhs))?|\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|INR|dollars?|rupees?)\b)/i;
+  /(?:(?:\$|€|£|₹|USD|EUR|GBP|INR|Rs\.?)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:k|K|lakh|lakhs))?|\d[\d,]*(?:\.\d+)?\s*(?:USD|EUR|GBP|INR|dollars?|rupees?)\b|(?:around|about|roughly|approximately)\s+\d[\d,]*(?:\.\d+)?\s*k\b|\b\d[\d,]*(?:\.\d+)?\s*k\b)/i;
 
 const AUDIENCE_PATTERN =
   /\bfor\s+(?:our\s+|my\s+)?(?:small\s+businesses|local\s+businesses|startups?|students?|customers?|clients?|freelancers?|agencies|clinics?|restaurants?|cafes?|teams?|users?)\b/i;
 
 // Context-aware stated-fact detectors (project-type gated where noted).
 const PURPOSE_PATTERN =
-  /\b(?:explain\w*|describ\w*|showcas\w*)\b[^.,;\n]{0,70}|\bhelps?\s+(?:potential\s+)?customers?\s+to\s+contact\b[^.,;\n]{0,40}/i;
+  /\b(?:explain\w*|describ\w*|showcas\w*)\b[^.,;\n]{0,70}|\bhelps?\s+(?:potential\s+)?customers?\s+to\s+contact\b[^.,;\n]{0,40}|\b(?:we|i)\s+sell\b[^.,;\n]{0,80}|\bsells?\s+[^.,;\n]{3,60}|\bcustom\s+orders?\b/i;
 const ASSETS_PATTERN =
   /\b(?:already\s+have|have|has|ready\s+with)\b[^.,;\n]{0,45}\b(?:logo|photographs?|photos?|images?|brand\s+assets)\b[^.,;\n]{0,30}|\b(?:logo|photographs?)\b[^.,;\n]{0,25}\b(?:already|ready|provided)\b/i;
 const CONTENT_STATUS_PATTERN =
@@ -287,8 +294,20 @@ export function runHeuristic(originalText: string): ExtractionResult {
   const vagueDeadline = exactMatch(originalText, VAGUE_DEADLINE_PATTERN);
   let hasConcreteDeadline = false;
   if (concreteDeadline) {
-    pushItem("Deadline", concreteDeadline, "confirmed", concreteDeadline);
-    hasConcreteDeadline = true;
+    const start = originalText.indexOf(concreteDeadline);
+    const window =
+      start >= 0
+        ? originalText.slice(start, start + concreteDeadline.length + 48).split(/[.!?\n]/)[0]
+        : concreteDeadline;
+    const hedged =
+      APPROX_DEADLINE_PATTERN.test(window) || TENTATIVE_PATTERN.test(window);
+    pushItem(
+      "Deadline",
+      hedged ? window : concreteDeadline,
+      hedged ? "unclear" : "confirmed",
+      hedged ? window : concreteDeadline,
+    );
+    hasConcreteDeadline = !hedged;
   } else if (vagueDeadline) {
     pushItem("Deadline", vagueDeadline, "unclear", vagueDeadline);
   }
@@ -308,7 +327,14 @@ export function runHeuristic(originalText: string): ExtractionResult {
   // 6. Budget (only if stated)
   const budgetQuote = exactMatch(originalText, BUDGET_PATTERN);
   if (budgetQuote) {
-    pushItem("Budget", budgetQuote, "confirmed", budgetQuote);
+    const budgetClause = findClauseForMatch(clauses, BUDGET_PATTERN) ?? budgetQuote;
+    const hedged = /\b(?:i think|maybe|ideally|not sure|or so)\b/i.test(budgetClause);
+    pushItem(
+      "Budget",
+      hedged ? budgetClause : budgetQuote,
+      hedged ? "unclear" : "confirmed",
+      hedged ? budgetClause : budgetQuote,
+    );
   }
 
   // 7. Target audience
@@ -352,27 +378,13 @@ export function runHeuristic(originalText: string): ExtractionResult {
     pushStatedFact(AUDIENCE_POTENTIAL_PATTERN, "Target audience", undefined, ["marketing", "branding", "website"]);
   }
 
-  // 8. Flag any standalone vague terms not already cited verbatim in an unclear item
-  for (const term of vagueTerms) {
-    const termQuote = exactMatch(
-      originalText,
-      new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")
-    );
-    if (!termQuote) continue;
-    const alreadyCited = items.some(
-      (item) =>
-        item.proposedStatus === "unclear" &&
-        item.sourceQuote?.toLowerCase().includes(termQuote.toLowerCase())
-    );
-    if (!alreadyCited) {
-      pushItem(`Style / Clarity: "${termQuote}"`, termQuote, "unclear", termQuote);
-    }
-  }
+  // 8. Conversational hedges stay in vagueTerms for highlighting. They are
+  // not separate audit items.
 
   // 9. Context-aware missing fields: only decisions material to THIS project
   // type, and only when genuinely unstated. (Never a fixed generic template.)
   const hasDesignStyle =
-    items.some((i) => i.field.startsWith("Style / Clarity") || /design/i.test(i.field)) ||
+    items.some((i) => /design/i.test(i.field)) ||
     vagueTerms.some((t) => ["modern", "simple", "premium", "basic", "professional"].includes(t.toLowerCase()));
   const hasBudget = Boolean(budgetQuote);
   const hasFeatureItems = items.some((i) => i.field.startsWith("Feature:"));

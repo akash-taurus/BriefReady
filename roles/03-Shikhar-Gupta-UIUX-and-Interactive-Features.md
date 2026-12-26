@@ -59,3 +59,11 @@ Cut: peek-hover highlight, PDF flourishes. **Never cut:** badge icon+text rule, 
 - [ ] Updated PDF uses identical status legend/pipeline as app
 
 **Do not:** colour-only meaning · tooltip-hidden evidence · markdown-heavy copy output · treat “To be confirmed” as an error visual.
+
+## Round 3 work (Shikhar Gupta)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- Locked reply, diff, job, conflict, and sign-off copy.
+- Specified status chips as colour + icon + text.
+- Specified Markdown / print sign-off layout, including the out-of-scope section.

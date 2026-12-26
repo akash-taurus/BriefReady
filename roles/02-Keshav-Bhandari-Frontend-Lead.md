@@ -54,3 +54,12 @@ npm run dev     # manual: sample flow, refresh-restore, offline-retry, 375px tab
 - [ ] Refresh-safe, mobile-safe, keyboard-safe, light+dark — evidenced, not asserted
 
 **Do not:** clear textarea on submit/error · render draft pre-verification · store anything server-side · invent status names/colours.
+
+## Round 3 work (Keshav Bhandari)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- Reply panel, diff summary, and conflict chooser.
+- Multi-job workspace with Draft / Awaiting reply / Confirmed, including `briefready:draft:v1` migration.
+- Markdown download, print / Save as PDF, and `.txt` upload.
+- Confirmed-job later-message path reuses the reply diff.
