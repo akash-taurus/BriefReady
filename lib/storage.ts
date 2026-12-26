@@ -8,10 +8,22 @@
  */
 
 import type { ChecklistItem } from "./copy";
-import type { BriefDraft, BriefItem, Status } from "./types";
+import {
+  JOBS_STORAGE_KEY,
+  LEGACY_DRAFT_STORAGE_KEY,
+  type BriefDraft,
+  type BriefItem,
+  type JobChecklistItem,
+  type JobRecord,
+  type JobStatus,
+  type JobWorkspace,
+  type OutOfScopeItem,
+  type Status,
+} from "./types";
 
-export const DRAFT_STORAGE_KEY = "briefready:draft:v1";
+export const DRAFT_STORAGE_KEY = LEGACY_DRAFT_STORAGE_KEY;
 export const THEME_STORAGE_KEY = "briefready:theme:v1";
+export { JOBS_STORAGE_KEY };
 
 export type ThemeMode = "light" | "dark";
 
@@ -157,5 +169,179 @@ export function saveTheme(theme: ThemeMode): void {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Ignore storage access errors.
+  }
+}
+
+const VALID_JOB_STATUSES: ReadonlySet<JobStatus> = new Set([
+  "draft",
+  "awaiting",
+  "confirmed",
+]);
+
+function isValidJobChecklistItem(value: unknown): value is JobChecklistItem {
+  return isValidChecklistItem(value);
+}
+
+function isValidOutOfScopeItem(value: unknown): value is OutOfScopeItem {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.id !== "string" || obj.id.length === 0) return false;
+  if (typeof obj.value !== "string") return false;
+  if (typeof obj.status !== "string" || !VALID_STATUSES.has(obj.status as Status)) {
+    return false;
+  }
+  if (obj.sourceQuote !== null && typeof obj.sourceQuote !== "string") {
+    return false;
+  }
+  if (obj.editedByUser !== undefined && typeof obj.editedByUser !== "boolean") {
+    return false;
+  }
+  return true;
+}
+
+export function isValidJobRecord(value: unknown): value is JobRecord {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.id !== "string" || obj.id.length === 0) return false;
+  if (typeof obj.title !== "string") return false;
+  if (typeof obj.status !== "string" || !VALID_JOB_STATUSES.has(obj.status as JobStatus)) {
+    return false;
+  }
+  if (typeof obj.originalText !== "string") return false;
+  if (!isStringArray(obj.replyTexts)) return false;
+  if (!Array.isArray(obj.items) || !obj.items.every(isValidBriefItem)) return false;
+  if (
+    !Array.isArray(obj.checklist) ||
+    !obj.checklist.every(isValidJobChecklistItem)
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(obj.outOfScope) ||
+    !obj.outOfScope.every(isValidOutOfScopeItem)
+  ) {
+    return false;
+  }
+  if (!isStringArray(obj.questions)) return false;
+  if (!isStringArray(obj.vagueTerms)) return false;
+  if (!isStringArray(obj.missingFields)) return false;
+  if (typeof obj.savedAt !== "string") return false;
+  return true;
+}
+
+export function parseJobWorkspace(raw: string | null): JobWorkspace | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const obj = parsed as Record<string, unknown>;
+  if (obj.version !== 1) return null;
+  if (obj.activeJobId !== null && typeof obj.activeJobId !== "string") return null;
+  if (!Array.isArray(obj.jobs) || !obj.jobs.every(isValidJobRecord)) return null;
+  if (typeof obj.savedAt !== "string") return null;
+  return {
+    version: 1,
+    activeJobId: obj.activeJobId,
+    jobs: obj.jobs,
+    savedAt: obj.savedAt,
+  };
+}
+
+export function createJobId(): string {
+  return `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createEmptyJob(title = "Untitled job"): JobRecord {
+  return {
+    id: createJobId(),
+    title,
+    status: "draft",
+    originalText: "",
+    replyTexts: [],
+    items: [],
+    checklist: [],
+    outOfScope: [],
+    questions: [],
+    vagueTerms: [],
+    missingFields: [],
+    savedAt: new Date().toISOString(),
+  };
+}
+
+export function jobFromLegacyDraft(draft: StoredBriefDraft): JobRecord {
+  return {
+    id: createJobId(),
+    title: "Migrated draft",
+    status: "draft",
+    originalText: draft.originalText,
+    replyTexts: [],
+    items: draft.items,
+    checklist: draft.checklist ?? [],
+    outOfScope: [],
+    questions: draft.questions ?? [],
+    vagueTerms: draft.vagueTerms ?? [],
+    missingFields: draft.missingFields ?? [],
+    savedAt: draft.savedAt,
+  };
+}
+
+export function emptyWorkspace(): JobWorkspace {
+  return {
+    version: 1,
+    activeJobId: null,
+    jobs: [],
+    savedAt: new Date().toISOString(),
+  };
+}
+
+export function loadWorkspace(): JobWorkspace {
+  if (typeof window === "undefined") return emptyWorkspace();
+  try {
+    const rawJobs = window.localStorage.getItem(JOBS_STORAGE_KEY);
+    const parsed = parseJobWorkspace(rawJobs);
+    if (rawJobs !== null && parsed === null) {
+      window.localStorage.removeItem(JOBS_STORAGE_KEY);
+    }
+    if (parsed && parsed.jobs.length > 0) {
+      return parsed;
+    }
+
+    const legacy = loadDraft();
+    if (legacy && legacy.items.length > 0 && legacy.originalText.trim().length > 0) {
+      const job = jobFromLegacyDraft(legacy);
+      const migrated: JobWorkspace = {
+        version: 1,
+        activeJobId: job.id,
+        jobs: [job],
+        savedAt: new Date().toISOString(),
+      };
+      saveWorkspace(migrated);
+      return migrated;
+    }
+
+    return parsed ?? emptyWorkspace();
+  } catch {
+    return emptyWorkspace();
+  }
+}
+
+export function saveWorkspace(workspace: JobWorkspace): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage.setItem(
+      JOBS_STORAGE_KEY,
+      JSON.stringify({
+        ...workspace,
+        version: 1,
+        savedAt: new Date().toISOString(),
+      }),
+    );
+    return true;
+  } catch {
+    return false;
   }
 }
