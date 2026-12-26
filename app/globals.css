@@ -1784,8 +1784,8 @@ body {
 /* Desktop independent pane scrolling (keeps top nav, sticky bar & footer anchored) */
 @media (min-width: 861px) and (min-height: 640px) {
   .app-shell.review-shell {
-    height: 100dvh;
-    overflow: hidden;
+    min-height: 100dvh;
+    overflow: auto;
   }
 
   .review-shell .sticky-action-bar {
@@ -1801,8 +1801,8 @@ body {
   }
 
   .review-shell .workspace {
-    flex: 1;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: min(68vh, 720px);
     display: flex;
     flex-direction: column;
   }
@@ -2082,6 +2082,7 @@ body {
 
 .reply-panel,
 .oos-section {
+  width: 100%;
   max-width: 1400px;
   margin: 16px auto 0;
   padding: 16px 20px;

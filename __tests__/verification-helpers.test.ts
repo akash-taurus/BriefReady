@@ -746,6 +746,35 @@ describe("diffBrief() — M3a reply-diff engine", () => {
     expect(diff.rows.every((row) => row.kind === "answered")).toBe(true);
   });
 
+  it("matches a reply Content status item onto an open Content owner field", () => {
+    const existing: BriefItem[] = [
+      makeBriefItem({
+        id: "owner-id",
+        field: "Content owner",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      }),
+    ];
+    const replyText = "I will send all copy and photos by 5 July 2026.";
+    const replyItems: RawBriefItem[] = [
+      makeRawReplyItem({
+        id: "reply-content",
+        field: "Content status",
+        value: "Will send all copy and photos by 5 July 2026",
+        sourceQuote: "I will send all copy and photos by 5 July 2026",
+        numbersOrDates: ["5 July 2026"],
+      }),
+    ];
+
+    const diff = diffBrief(existing, replyItems, replyText);
+    expect(diff.items[0]?.id).toBe("owner-id");
+    expect(diff.items[0]?.status).toBe("confirmed");
+    expect(diff.items[0]?.field).toBe("Content owner");
+    expect(diff.answered).toBe(1);
+  });
+
   it("does not apply a first-reply item to a different field just because positional ids collide", () => {
     const existing: BriefItem[] = [
       makeBriefItem({

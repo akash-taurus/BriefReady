@@ -1723,6 +1723,20 @@ function matchItemForDiff(
     return { item: byField, matchedBy: "normalized_field" };
   }
 
+  const incomingTopic = fieldTopic(incoming.field);
+  if (
+    incomingTopic !== "features" &&
+    incomingTopic !== normalizedIncomingField
+  ) {
+    const byTopic = existingItems.find(
+      (item) =>
+        !excludedIds.has(item.id) && fieldTopic(item.field) === incomingTopic,
+    );
+    if (byTopic) {
+      return { item: byTopic, matchedBy: "normalized_field" };
+    }
+  }
+
   return null;
 }
 
