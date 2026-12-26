@@ -18,6 +18,7 @@ Hinglish / code-mixed support remains a stretch goal. It is not listed as shippe
 - Added Markdown download, print / Save as PDF, and `.txt` upload: [`lib/signoff.ts`](../lib/signoff.ts), [`components/SignOffPrint.tsx`](../components/SignOffPrint.tsx), [`components/InputPanel.tsx`](../components/InputPanel.tsx).
 - Wired later client messages on a confirmed job through the same reply-diff path.
 - Highlighted original text plus reply quotes in [`components/SplitReview.tsx`](../components/SplitReview.tsx).
+- Kept the reply panel, out-of-scope section, and audit edit controls from overlapping on the desktop review layout.
 
 ## Shikhar Gupta — UI/UX and Interactive Features
 
@@ -39,6 +40,7 @@ Hinglish / code-mixed support remains a stretch goal. It is not listed as shippe
 - Stopped leftover hedges such as `modern`, `around`, `ideally`, and `maybe` from becoming Style / Clarity Unclear cards.
 - Confirmed a direct stated purpose such as selling cakes, cookies, and custom orders, while keeping hedged Budget and Deadline Unclear.
 - Dropped a Pages item that only repeated already extracted features.
+- Matched reply content fields such as Content status onto an open Content owner / Content & assets item.
 
 ## Adhiraj Thakur — Research, QA, and Docs
 

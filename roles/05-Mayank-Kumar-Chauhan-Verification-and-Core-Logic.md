@@ -82,3 +82,4 @@ Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md)
 - First-reply id match requires compatible fields.
 - Conversational hedges stay highlightable and do not become Style / Clarity Unclear cards.
 - Direct stated purpose can Confirm; hedged Budget and Deadline stay Unclear.
+- Reply Content status can answer an open Content owner or Content & assets field.

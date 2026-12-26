@@ -691,6 +691,35 @@ describe("Round 3 M3a — diffBrief()", () => {
     );
   });
 
+  it("matches a reply Content status item onto an open Content owner field", () => {
+    const existing: BriefItem[] = [
+      makeBriefItem({
+        id: "owner-id",
+        field: "Content owner",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      }),
+    ];
+    const replyText = "I will send all copy and photos by 5 July 2026.";
+    const replyItems: RawBriefItem[] = [
+      makeRawReplyItem({
+        id: "reply-content",
+        field: "Content status",
+        value: "Will send all copy and photos by 5 July 2026",
+        sourceQuote: "I will send all copy and photos by 5 July 2026",
+        numbersOrDates: ["5 July 2026"],
+      }),
+    ];
+
+    const diff = diffBrief(existing, replyItems, replyText);
+    assert.equal(diff.items[0]?.id, "owner-id");
+    assert.equal(diff.items[0]?.status, "confirmed");
+    assert.equal(diff.items[0]?.field, "Content owner");
+    assert.equal(diff.answered, 1);
+  });
+
   it("does not apply a first-reply item to a different field just because positional ids collide", () => {
     const existing: BriefItem[] = [
       makeBriefItem({

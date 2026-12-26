@@ -63,3 +63,4 @@ Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md)
 - Multi-job workspace with Draft / Awaiting reply / Confirmed, including `briefready:draft:v1` migration.
 - Markdown download, print / Save as PDF, and `.txt` upload.
 - Confirmed-job later-message path reuses the reply diff.
+- Desktop review layout keeps the reply panel and out-of-scope section from covering audit edits.
