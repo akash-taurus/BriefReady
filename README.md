@@ -11,9 +11,9 @@
 - **Shared Data Contract:** [`lib/types.ts`](lib/types.ts)
 - **Documentation & QA:** [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) · [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md) · [`docs/ROUND2_PDF_SECTIONS.md`](docs/ROUND2_PDF_SECTIONS.md) · [`docs/ROUND2_SUBMISSION_PACKET.md`](docs/ROUND2_SUBMISSION_PACKET.md) · [`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md) · [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md) · [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md)
 
-## Round 3 improvements (not marked live until QA Pass)
+## Round 3 improvements
 
-These three improvements are implemented in the repo for the Round 3 window. They are **not** claimed as live on the public URL until Adhiraj records Pass on the deployed build. Member-level notes are in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
+These three improvements are on the public URL. Live evidence is in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §7. Member-level notes are in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
 
 1. Reply re-analysis with quote-checked diffs and conflict choice — Mayank (`diffBrief`), Sudhanshu (reply extract), Keshav (UI), Shikhar (copy)
 2. Saved client job records in browser `localStorage` (`briefready:jobs:v1`) — Akash (types), Keshav (workspace UI), Mayank (scope-addition matching)
@@ -137,7 +137,7 @@ npm run build        # Production build check (matches Vercel build)
 ## Future Prospects / Round 3 Roadmap
 
 ### Near-Term (Round 3)
-Implemented in this repo. Live claims wait for Adhiraj's deployed-URL Pass in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md). Owners are listed in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
+Live on https://briefready-sandy-eta.vercel.app. Evidence is in [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) §7. Owners are listed in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md).
 
 1. **Round-trip client reply re-analysis diffing:** Paste a client's follow-up reply to transition answered items (`Missing -> Confirmed`) with verbatim reply quotes without overwriting `Edited by user` fields ([`docs/REPLY_DIFF_DESIGN.md`](docs/REPLY_DIFF_DESIGN.md)). Owners: Mayank, Sudhanshu, Keshav, Shikhar.
 2. **Saved client job records & statuses:** Multi-brief workspace tracking jobs across `Draft` / `Awaiting reply` / `Confirmed` without adding client logins. Owners: Akash, Keshav, Mayank.

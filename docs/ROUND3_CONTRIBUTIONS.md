@@ -45,5 +45,5 @@ Hinglish / code-mixed support remains a stretch goal. It is not listed as shippe
 ## Adhiraj Thakur — Research, QA, and Docs
 
 - Added Round 3 fixtures T10–T14 in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
-- Kept the Round 3 live matrix in [`docs/QA_TEST_LOG.md`](QA_TEST_LOG.md) as `NEEDS_MANUAL_CHECK` until the deployed URL is tested.
-- Owns README and QA wording so Round 3 is not described as live until those checks Pass.
+- Recorded the 26 Dec 2026 live matrix in [`docs/QA_TEST_LOG.md`](QA_TEST_LOG.md) from the deployed URL.
+- Owns README and QA wording so Round 3 claims stay tied to those live results.
