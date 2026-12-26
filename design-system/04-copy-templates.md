@@ -39,6 +39,10 @@ Deliverables checklist:
 
 Edited lines keep the tag: `• Pages: 6 [Edited by user]`.
 
+## 3 · Round 3 locked strings
+
+See [`07-round3-reply-jobs-signoff.md`](07-round3-reply-jobs-signoff.md). Diff counts must match Mayank's `ReplyDiff` fields. Do not invent a fifth status name.
+
 ## 3 · Locked UI strings
 
 | State | Exact string |

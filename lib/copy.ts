@@ -21,7 +21,38 @@ export const UI_COPY = {
   noOpenQuestions: "No open questions — ready to confirm scope.",
   copied: "Copied",
   missingPulse: "To be confirmed",
+  replyTooShort:
+    "Paste a little more of the client reply (at least a sentence) — then re-analyze.",
+  txtFail:
+    "That .txt file could not be read. Paste the chat instead, or try another export.",
+  txtTruncated:
+    "This export was longer than 12,000 characters, so the latest messages were kept.",
+  exportFail: "The sign-off file could not be downloaded. Try print instead.",
+  noJobs: "No saved jobs yet. Analyze a request to start the first job.",
+  replyPanelTitle: "Paste the client reply",
+  replyPanelHint:
+    "Missing items become Confirmed only when the reply contains a verbatim quote.",
+  reanalyzeReply: "Re-analyze reply",
+  addScopeMessage: "Add later client message",
+  keepCurrent: "Keep current",
+  acceptReply: "Accept reply",
+  downloadMarkdown: "Download Markdown",
+  printSignOff: "Print / Save as PDF",
+  uploadTxt: "Upload .txt",
+  newJob: "New job",
+  renameJob: "Rename",
+  outOfScopeHeading: "Out of scope",
+  outOfScopeEmpty: "No out-of-scope lines stated.",
 } as const;
+
+export function formatDiffSummary(diff: {
+  answered: number;
+  clarified: number;
+  conflicts: number;
+  stillOpen: number;
+}): string {
+  return `${diff.answered} answered · ${diff.clarified} clarified · ${diff.conflicts} conflict · ${diff.stillOpen} still open`;
+}
 
 export interface ChecklistItem {
   id: string;
