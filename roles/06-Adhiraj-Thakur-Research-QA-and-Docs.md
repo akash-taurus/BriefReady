@@ -74,5 +74,5 @@ Prioritise T5,T7,T8,T9,T11 + judge script; defer T3/T10-depth and PDF polish. **
 Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
 
 - Added T10–T14 fixtures and the Round 3 live matrix.
-- Live rows stay `NEEDS_MANUAL_CHECK` until the deployed URL is tested.
-- README and contribution notes must not claim Round 3 is live before that Pass.
+- Recorded 26 Dec 2026 live results from https://briefready-sandy-eta.vercel.app.
+- README and contribution notes stay tied to those live results.

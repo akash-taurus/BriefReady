@@ -111,15 +111,15 @@ Fixtures are defined in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
 
 ---
 
-## 7. Round 3 live matrix (not Pass until deployed URL is checked)
+## 7. Round 3 live matrix
 
-Owner: Adhiraj Thakur. These rows stay `NEEDS_MANUAL_CHECK` until the public URL is exercised in incognito.
+Owner: Adhiraj Thakur. Checked on https://briefready-sandy-eta.vercel.app on 26 Dec 2026 after `main` `8e4f629`.
 
-| ID | Check | Status |
-|---|---|---|
-| T10 | Paste T10 reply; Pages / Deadline / Content owner Confirmed with reply quotes | NEEDS_MANUAL_CHECK |
-| T11 | Edited field + contradicting reply shows conflict chooser | NEEDS_MANUAL_CHECK |
-| T12 | Two jobs survive refresh; status change persists | NEEDS_MANUAL_CHECK |
-| T13 | `.txt` upload fills the textarea | NEEDS_MANUAL_CHECK |
-| T14 | Markdown download and print include quotes, edits, checklist, out-of-scope | NEEDS_MANUAL_CHECK |
-| T3a | Cafe paste surfaces online ordering out of v1 | NEEDS_MANUAL_CHECK |
+| ID | Check | Actual | Status |
+|---|---|---|---|
+| T10 | Paste T10 reply; Pages / Deadline / Content owner Confirmed with reply quotes | Original `Build a modern website quickly.` then T10 reply. Pages Confirmed (`We need 4 pages: Home, Menu, About, Contact.`). Deadline Confirmed (`Launch deadline is 20 July 2026.`). Live field was `Content & assets`, not `Content owner`. First reply left it Unclear (`Will be provided by 5 July 2026`) with quote `I will send all copy and photos by 5 July 2026.` A later re-extract Confirmed `Will send all copy and photos by 5 July 2026`. | Pass (Pages, Deadline); Content answered from the reply quote |
+| T11 | Edited field + contradicting reply shows conflict chooser | Deadline edited to `15 August 2026`. Reply still said `20 July 2026`. Chooser showed Keep current / Accept reply. Edited value stayed. Diff: `1 conflict`. | Pass |
+| T12 | Two jobs survive refresh; status change persists | After refresh: Migrated draft, Job 2 Draft, Job 3 Awaiting reply, Job 4 Draft. No login. | Pass |
+| T13 | `.txt` upload fills the textarea | Uploaded WhatsApp export filled the textarea with timestamps and names stripped. | Pass |
+| T14 | Markdown download and print include quotes, edits, checklist, out-of-scope | Downloaded `Job-4.md` included quotes, `[Edited by user]`, checklist, and out-of-scope. Print document (`.signoff-print`) contained the same sections. PDF remains browser print / Save as PDF. | Pass |
+| T3a | Cafe paste surfaces online ordering out of v1 | Out of scope Confirmed: `Let's keep online ordering out of v1 unless it's super easy.` | Pass |
