@@ -21,6 +21,8 @@ interface InputPanelProps {
   apiError: string | null;
   hasPreviousReview: boolean;
   onReturnToReview?: () => void;
+  onUploadTxt?: (file: File) => void;
+  txtNotice?: string | null;
 }
 
 const SAMPLE_PRESETS = [
@@ -42,6 +44,8 @@ export function InputPanel({
   apiError,
   hasPreviousReview,
   onReturnToReview,
+  onUploadTxt,
+  txtNotice,
 }: InputPanelProps) {
   const isProcessing = phase === "processing";
   const isOverLimit = value.length > CLIENT_MAX_INPUT_CHARS;
@@ -221,6 +225,12 @@ export function InputPanel({
               )}
             </div>
           )}
+
+          {txtNotice && (
+            <div className="inline-alert" role="status">
+              <span>{txtNotice}</span>
+            </div>
+          )}
         </div>
 
         <div className="composer-bar">
@@ -262,6 +272,21 @@ export function InputPanel({
               >
                 Back to review
               </button>
+            )}
+            {onUploadTxt && (
+              <label className="btn-outline-sm txt-upload">
+                {UI_COPY.uploadTxt}
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) onUploadTxt(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
             )}
             <button
               type="button"

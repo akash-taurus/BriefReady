@@ -9,18 +9,35 @@ import {
   formatQuestionsForCopy,
   type ChecklistItem,
 } from "@/lib/copy";
+import { briefItemsToRaw } from "@/lib/replyItems";
+import { downloadTextFile, formatSignOffMarkdown } from "@/lib/signoff";
 import {
-  clearDraft,
+  createEmptyJob,
   isValidBriefItem,
-  loadDraft,
-  saveDraft,
+  loadWorkspace,
+  saveWorkspace,
 } from "@/lib/storage";
-import type { BriefItem, ExtractResponse } from "@/lib/types";
+import type {
+  BriefItem,
+  ConflictChoice,
+  ExtractResponse,
+  JobRecord,
+  JobStatus,
+  JobWorkspace,
+  OutOfScopeItem,
+  ReplyDiff,
+} from "@/lib/types";
+import { applyConflictChoice, diffBrief } from "@/lib/verification";
+import { parseWhatsAppExport } from "@/lib/whatsapp";
 import {
   CLIENT_MAX_INPUT_CHARS,
   CLIENT_MIN_INPUT_CHARS,
   InputPanel,
 } from "./InputPanel";
+import { JobBar } from "./JobBar";
+import { OutOfScopeList } from "./OutOfScopeList";
+import { ReplyDiffPanel } from "./ReplyDiffPanel";
+import { SignOffPrint } from "./SignOffPrint";
 import { SplitReview, type ReviewTab } from "./SplitReview";
 import { EditedTag, StatusBadge } from "./StatusBadge";
 import { ThemeToggle } from "./ThemeToggle";
@@ -35,9 +52,28 @@ const WORKFLOW_STEPS = [
   { num: 5, label: "Copy" },
 ] as const;
 
+const T10_REPLY = `Hey, answering your questions:
+1. We need 4 pages: Home, Menu, About, Contact.
+2. Launch deadline is 20 July 2026.
+3. I will send all copy and photos by 5 July 2026.`;
+
+function isValidOutOfScopeItem(value: unknown): value is OutOfScopeItem {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.id === "string" &&
+    typeof obj.value === "string" &&
+    typeof obj.status === "string" &&
+    (obj.sourceQuote === null || typeof obj.sourceQuote === "string")
+  );
+}
+
 function isValidExtractResponse(data: unknown): data is ExtractResponse {
   if (!data || typeof data !== "object") return false;
   const obj = data as Record<string, unknown>;
+  const outOfScopeOk =
+    obj.outOfScope === undefined ||
+    (Array.isArray(obj.outOfScope) && obj.outOfScope.every(isValidOutOfScopeItem));
   return (
     Array.isArray(obj.items) &&
     obj.items.every(isValidBriefItem) &&
@@ -46,7 +82,8 @@ function isValidExtractResponse(data: unknown): data is ExtractResponse {
     Array.isArray(obj.missingFields) &&
     obj.missingFields.every((v) => typeof v === "string") &&
     Array.isArray(obj.questions) &&
-    obj.questions.every((v) => typeof v === "string")
+    obj.questions.every((v) => typeof v === "string") &&
+    outOfScopeOk
   );
 }
 
@@ -75,21 +112,59 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function snapshotJob(params: {
+  job: JobRecord;
+  originalText: string;
+  items: BriefItem[];
+  checklist: ChecklistItem[];
+  outOfScope: OutOfScopeItem[];
+  questions: string[];
+  vagueTerms: string[];
+  missingFields: string[];
+  replyTexts: string[];
+}): JobRecord {
+  return {
+    ...params.job,
+    originalText: params.originalText,
+    items: params.items,
+    checklist: params.checklist,
+    outOfScope: params.outOfScope,
+    questions: params.questions,
+    vagueTerms: params.vagueTerms,
+    missingFields: params.missingFields,
+    replyTexts: params.replyTexts,
+    savedAt: new Date().toISOString(),
+  };
+}
+
 export function BriefReadyApp() {
   const [phase, setPhase] = useState<Phase>("input");
   const [processingStep, setProcessingStep] = useState<1 | 2>(1);
   const [rightTab, setRightTab] = useState<ReviewTab>("audit");
 
+  const [workspace, setWorkspace] = useState<JobWorkspace>({
+    version: 1,
+    activeJobId: null,
+    jobs: [],
+    savedAt: new Date().toISOString(),
+  });
   const [originalText, setOriginalText] = useState("");
   const [items, setItems] = useState<BriefItem[]>([]);
   const [vagueTerms, setVagueTerms] = useState<string[]>([]);
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [apiQuestions, setApiQuestions] = useState<string[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItem[]>([]);
+  const [outOfScope, setOutOfScope] = useState<OutOfScopeItem[]>([]);
+  const [replyTexts, setReplyTexts] = useState<string[]>([]);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [replyDiff, setReplyDiff] = useState<ReplyDiff | null>(null);
+  const [analyzingReply, setAnalyzingReply] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [txtNotice, setTxtNotice] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<"questions" | "brief" | null>(
     null
   );
@@ -102,19 +177,45 @@ export function BriefReadyApp() {
   const savedFlashTimerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Restore saved browser draft safely on mount (bad shape -> clean input state).
-  useEffect(() => {
-    const draft = loadDraft();
-    if (draft && draft.items.length > 0 && draft.originalText.trim().length > 0) {
-      setOriginalText(draft.originalText);
-      setItems(draft.items);
-      setVagueTerms(draft.vagueTerms ?? []);
-      setMissingFields(draft.missingFields ?? []);
-      setApiQuestions(draft.questions ?? []);
-      setChecklist(draft.checklist ?? buildDefaultChecklist(draft.items));
-      setSavedAt(draft.savedAt);
-      setPhase("review");
+  const activeJob =
+    workspace.jobs.find((job) => job.id === workspace.activeJobId) ?? null;
+
+  const applyJob = (job: JobRecord | null) => {
+    if (!job) {
+      setOriginalText("");
+      setItems([]);
+      setVagueTerms([]);
+      setMissingFields([]);
+      setApiQuestions([]);
+      setChecklist([]);
+      setOutOfScope([]);
+      setReplyTexts([]);
+      setReplyDraft("");
+      setReplyDiff(null);
+      setSavedAt(null);
+      setPhase("input");
+      return;
     }
+    setOriginalText(job.originalText);
+    setItems(job.items);
+    setVagueTerms(job.vagueTerms);
+    setMissingFields(job.missingFields);
+    setApiQuestions(job.questions);
+    setChecklist(job.checklist);
+    setOutOfScope(job.outOfScope);
+    setReplyTexts(job.replyTexts);
+    setReplyDraft("");
+    setReplyDiff(null);
+    setSavedAt(job.savedAt);
+    setPhase(job.items.length > 0 && job.originalText.trim().length > 0 ? "review" : "input");
+  };
+
+  useEffect(() => {
+    const loaded = loadWorkspace();
+    setWorkspace(loaded);
+    const current =
+      loaded.jobs.find((job) => job.id === loaded.activeJobId) ?? loaded.jobs[0] ?? null;
+    applyJob(current);
     setHydrated(true);
 
     return () => {
@@ -134,21 +235,29 @@ export function BriefReadyApp() {
     };
   }, []);
 
-  // Persist every change in review phase to browser-only localStorage.
   useEffect(() => {
-    if (!hydrated || phase !== "review" || items.length === 0) return;
-    const now = new Date().toISOString();
-    const ok = saveDraft({
+    if (!hydrated || !activeJob) return;
+    const nextJob = snapshotJob({
+      job: activeJob,
       originalText,
       items,
-      savedAt: now,
+      checklist,
+      outOfScope,
       questions: apiQuestions,
       vagueTerms,
       missingFields,
-      checklist,
+      replyTexts,
     });
+    const nextWorkspace: JobWorkspace = {
+      version: 1,
+      activeJobId: activeJob.id,
+      jobs: workspace.jobs.map((job) => (job.id === activeJob.id ? nextJob : job)),
+      savedAt: nextJob.savedAt,
+    };
+    const ok = saveWorkspace(nextWorkspace);
     if (ok) {
-      setSavedAt(now);
+      setWorkspace(nextWorkspace);
+      setSavedAt(nextJob.savedAt);
       setSavedFlash(true);
       if (savedFlashTimerRef.current !== null) {
         window.clearTimeout(savedFlashTimerRef.current);
@@ -159,13 +268,17 @@ export function BriefReadyApp() {
     }
   }, [
     hydrated,
-    phase,
     originalText,
     items,
     apiQuestions,
     vagueTerms,
     missingFields,
     checklist,
+    outOfScope,
+    replyTexts,
+    workspace.activeJobId,
+    activeJob?.title,
+    activeJob?.status,
   ]);
 
   const prioritisedQuestions = useMemo(
@@ -180,13 +293,58 @@ export function BriefReadyApp() {
     return 4;
   }, [phase, processingStep, rightTab, copiedTarget]);
 
+  const ensureActiveJob = (): JobRecord => {
+    if (activeJob) return activeJob;
+    const job = createEmptyJob("Job 1");
+    const next: JobWorkspace = {
+      version: 1,
+      activeJobId: job.id,
+      jobs: [...workspace.jobs, job],
+      savedAt: job.savedAt,
+    };
+    setWorkspace(next);
+    saveWorkspace(next);
+    return job;
+  };
+
+  const extractText = async (text: string): Promise<ExtractResponse | null> => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const response = await fetch("/api/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ originalText: text }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status === 400) {
+        setValidationError(UI_COPY.tooShort);
+        return null;
+      }
+      if (response.status === 413) {
+        setValidationError(UI_COPY.tooLong);
+        return null;
+      }
+      setApiError(UI_COPY.retryBanner);
+      return null;
+    }
+    const data: unknown = await response.json();
+    if (controller.signal.aborted) return null;
+    if (!isValidExtractResponse(data)) {
+      setApiError(UI_COPY.retryBanner);
+      return null;
+    }
+    return data;
+  };
+
   const handleAnalyze = async () => {
     setValidationError(null);
     setApiError(null);
+    setTxtNotice(null);
 
     const trimmedLength = originalText.trim().length;
     if (trimmedLength < CLIENT_MIN_INPUT_CHARS) {
-      // K1a guard: NO /api/extract call for empty or very short input.
       setValidationError(UI_COPY.tooShort);
       return;
     }
@@ -196,43 +354,14 @@ export function BriefReadyApp() {
       return;
     }
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
+    ensureActiveJob();
     setPhase("processing");
     setProcessingStep(1);
     const extractStartedAt = Date.now();
 
     try {
-      const response = await fetch("/api/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ originalText }),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        if (response.status === 400) {
-          setValidationError(UI_COPY.tooShort);
-          setPhase("input");
-          return;
-        }
-        if (response.status === 413) {
-          setValidationError(UI_COPY.tooLong);
-          setPhase("input");
-          return;
-        }
-        setApiError(UI_COPY.retryBanner);
-        setPhase("input");
-        return;
-      }
-
-      const data: unknown = await response.json();
-      if (controller.signal.aborted) return;
-
-      if (!isValidExtractResponse(data)) {
-        setApiError(UI_COPY.retryBanner);
+      const data = await extractText(originalText);
+      if (!data) {
         setPhase("input");
         return;
       }
@@ -241,7 +370,6 @@ export function BriefReadyApp() {
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      // Ensure Step 1 (Extract) remains readable long enough for the user to see it.
       const remainingExtractMs = reduceMotion
         ? 0
         : Math.max(0, 650 - (Date.now() - extractStartedAt));
@@ -250,11 +378,8 @@ export function BriefReadyApp() {
           extractTimerRef.current = window.setTimeout(resolve, remainingExtractMs);
         });
       }
-      if (controller.signal.aborted) return;
 
-      // Move to Step 2 (Verify) and hold briefly so verification is clearly visible.
       setProcessingStep(2);
-
       await new Promise<void>((resolve) => {
         if (reduceMotion) {
           resolve();
@@ -263,21 +388,79 @@ export function BriefReadyApp() {
         verifyTimerRef.current = window.setTimeout(resolve, 850);
       });
 
-      if (controller.signal.aborted) return;
-
       setItems(data.items);
       setVagueTerms(data.vagueTerms);
       setMissingFields(data.missingFields);
       setApiQuestions(data.questions);
       setChecklist(buildDefaultChecklist(data.items));
+      setOutOfScope(data.outOfScope ?? []);
+      setReplyTexts([]);
+      setReplyDiff(null);
       setRightTab("audit");
       setPhase("review");
     } catch {
-      if (controller.signal.aborted) return;
-      // Network/offline error: preserve textarea text and show retry banner.
       setApiError(UI_COPY.retryBanner);
       setPhase("input");
     }
+  };
+
+  const handleAnalyzeReply = async () => {
+    setReplyError(null);
+    const trimmed = replyDraft.trim();
+    if (trimmed.length < CLIENT_MIN_INPUT_CHARS) {
+      setReplyError(UI_COPY.replyTooShort);
+      return;
+    }
+    if (replyDraft.length > CLIENT_MAX_INPUT_CHARS) {
+      setReplyError(UI_COPY.tooLong);
+      return;
+    }
+
+    setAnalyzingReply(true);
+    try {
+      const data = await extractText(replyDraft);
+      if (!data) {
+        setReplyError(UI_COPY.retryBanner);
+        return;
+      }
+      const diff = diffBrief(items, briefItemsToRaw(data.items), replyDraft, {
+        existingOutOfScope: outOfScope,
+        replyOutOfScope: (data.outOfScope ?? []).map((item) => ({
+          id: item.id,
+          value: item.value,
+          sourceQuote: item.sourceQuote,
+          status: item.status,
+          editedByUser: item.editedByUser,
+        })),
+        jobStatus: activeJob?.status,
+      });
+      setReplyDiff(diff);
+      setItems(diff.items);
+      setOutOfScope(diff.outOfScope);
+      setReplyTexts((prev) => [...prev, replyDraft]);
+      setChecklist((prev) => {
+        const generated = buildDefaultChecklist(diff.items);
+        const kept = prev.filter((entry) => entry.editedByUser);
+        const seen = new Set(kept.map((entry) => entry.label.toLowerCase()));
+        return [
+          ...kept,
+          ...generated.filter((entry) => !seen.has(entry.label.toLowerCase())),
+        ];
+      });
+      setApiQuestions(data.questions);
+    } catch {
+      setReplyError(UI_COPY.retryBanner);
+    } finally {
+      setAnalyzingReply(false);
+    }
+  };
+
+  const handleConflictChoice = (itemId: string, choice: ConflictChoice) => {
+    if (!replyDiff) return;
+    const next = applyConflictChoice(replyDiff, itemId, choice);
+    setReplyDiff(next);
+    setItems(next.items);
+    setOutOfScope(next.outOfScope);
   };
 
   const handleCancelProcessing = () => {
@@ -300,13 +483,67 @@ export function BriefReadyApp() {
     setMissingFields([]);
     setApiQuestions([]);
     setChecklist([]);
+    setOutOfScope([]);
+    setReplyTexts([]);
+    setReplyDraft("");
+    setReplyDiff(null);
     setSavedAt(null);
     setValidationError(null);
     setApiError(null);
+    setTxtNotice(null);
     setCopiedTarget(null);
     setRightTab("audit");
-    clearDraft();
     setPhase("input");
+  };
+
+  const handleCreateJob = () => {
+    const job = createEmptyJob(`Job ${workspace.jobs.length + 1}`);
+    const next: JobWorkspace = {
+      version: 1,
+      activeJobId: job.id,
+      jobs: [...workspace.jobs, job],
+      savedAt: job.savedAt,
+    };
+    setWorkspace(next);
+    saveWorkspace(next);
+    applyJob(job);
+  };
+
+  const handleSelectJob = (id: string) => {
+    const job = workspace.jobs.find((entry) => entry.id === id);
+    if (!job) return;
+    setWorkspace((prev) => ({ ...prev, activeJobId: id }));
+    applyJob(job);
+  };
+
+  const handleRenameJob = (id: string, title: string) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      jobs: prev.jobs.map((job) => (job.id === id ? { ...job, title } : job)),
+    }));
+  };
+
+  const handleStatusChange = (id: string, status: JobStatus) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      jobs: prev.jobs.map((job) => (job.id === id ? { ...job, status } : job)),
+    }));
+  };
+
+  const handleUploadTxt = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const parsed = parseWhatsAppExport(raw);
+      if (parsed.error) {
+        setTxtNotice(parsed.error);
+        return;
+      }
+      setOriginalText(parsed.text);
+      setTxtNotice(parsed.truncated ? UI_COPY.txtTruncated : null);
+      setValidationError(null);
+    } catch {
+      setTxtNotice(UI_COPY.txtFail);
+    }
   };
 
   const handleUpdateItemValue = (id: string, nextValue: string) => {
@@ -379,6 +616,9 @@ export function BriefReadyApp() {
         : formatBriefForCopy({ originalText, items, checklist });
     const ok = await copyTextToClipboard(text);
     if (!ok) return;
+    if (target === "questions" && activeJob && activeJob.status === "draft") {
+      handleStatusChange(activeJob.id, "awaiting");
+    }
     setCopiedTarget(target);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -386,6 +626,23 @@ export function BriefReadyApp() {
     copyTimerRef.current = window.setTimeout(() => {
       setCopiedTarget(null);
     }, 2000);
+  };
+
+  const handleDownloadMarkdown = () => {
+    const markdown = formatSignOffMarkdown({
+      title: activeJob?.title ?? "Project brief",
+      status: activeJob?.status ?? "draft",
+      originalText,
+      replyTexts,
+      items,
+      checklist,
+      outOfScope,
+    });
+    const ok = downloadTextFile(
+      `${(activeJob?.title ?? "briefready-signoff").replace(/\s+/g, "-")}.md`,
+      markdown
+    );
+    if (!ok) setApiError(UI_COPY.exportFail);
   };
 
   return (
@@ -458,7 +715,7 @@ export function BriefReadyApp() {
               <button
                 type="button"
                 className="nav-btn"
-                onClick={handleClear}
+                onClick={handleCreateJob}
               >
                 + New
               </button>
@@ -467,6 +724,15 @@ export function BriefReadyApp() {
           </div>
         </div>
       </header>
+
+      <JobBar
+        jobs={workspace.jobs}
+        activeJobId={workspace.activeJobId}
+        onSelect={handleSelectJob}
+        onCreate={handleCreateJob}
+        onRename={handleRenameJob}
+        onStatusChange={handleStatusChange}
+      />
 
       <main
         id="main-content"
@@ -486,24 +752,58 @@ export function BriefReadyApp() {
             apiError={apiError}
             hasPreviousReview={items.length > 0}
             onReturnToReview={() => setPhase("review")}
+            onUploadTxt={handleUploadTxt}
+            txtNotice={txtNotice}
           />
         ) : (
-          <SplitReview
-            originalText={originalText}
-            items={items}
-            vagueTerms={vagueTerms}
-            checklist={checklist}
-            questions={prioritisedQuestions}
-            rightTab={rightTab}
-            onRightTabChange={setRightTab}
-            onEditRequest={() => setPhase("input")}
-            onUpdateItemValue={handleUpdateItemValue}
-            onAddItem={handleAddItem}
-            onToggleChecklist={handleToggleChecklist}
-            onUpdateChecklistLabel={handleUpdateChecklistLabel}
-            onAddChecklist={handleAddChecklist}
-            onRemoveChecklist={handleRemoveChecklist}
-          />
+          <>
+            <SplitReview
+              originalText={originalText}
+              replyTexts={replyTexts}
+              items={items}
+              vagueTerms={vagueTerms}
+              checklist={checklist}
+              questions={prioritisedQuestions}
+              rightTab={rightTab}
+              onRightTabChange={setRightTab}
+              onEditRequest={() => setPhase("input")}
+              onUpdateItemValue={handleUpdateItemValue}
+              onAddItem={handleAddItem}
+              onToggleChecklist={handleToggleChecklist}
+              onUpdateChecklistLabel={handleUpdateChecklistLabel}
+              onAddChecklist={handleAddChecklist}
+              onRemoveChecklist={handleRemoveChecklist}
+            />
+            <OutOfScopeList items={outOfScope} />
+            <ReplyDiffPanel
+              replyText={replyDraft}
+              onReplyTextChange={setReplyDraft}
+              onAnalyzeReply={handleAnalyzeReply}
+              replyError={replyError}
+              analyzing={analyzingReply}
+              confirmedJob={activeJob?.status === "confirmed"}
+              diff={replyDiff}
+              onConflictChoice={handleConflictChoice}
+            />
+            <div className="reply-sample-row">
+              <button
+                type="button"
+                className="sample-chip"
+                onClick={() => setReplyDraft(T10_REPLY)}
+              >
+                Try T10 reply
+              </button>
+            </div>
+            <SignOffPrint
+              title={activeJob?.title ?? "Project brief"}
+              status={activeJob?.status ?? "draft"}
+              originalText={originalText}
+              replyTexts={replyTexts}
+              items={items}
+              checklist={checklist}
+              outOfScope={outOfScope}
+            />
+          </>
         )}
       </main>
 
@@ -531,7 +831,7 @@ export function BriefReadyApp() {
                 <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
                   <span className="live-dot" aria-hidden="true" />
                   <span>
-                    {savedAt ? "Draft saved locally" : "Browser-only draft"}
+                    {savedAt ? "Job saved locally" : "Browser-only jobs"}
                   </span>
                 </span>
               )}
@@ -541,36 +841,22 @@ export function BriefReadyApp() {
               <button
                 type="button"
                 className="btn-outline-md"
+                onClick={handleDownloadMarkdown}
+              >
+                {UI_COPY.downloadMarkdown}
+              </button>
+              <button
+                type="button"
+                className="btn-outline-md"
+                onClick={() => window.print()}
+              >
+                {UI_COPY.printSignOff}
+              </button>
+              <button
+                type="button"
+                className="btn-outline-md"
                 onClick={() => handleCopy("brief")}
               >
-                {copiedTarget === "brief" ? (
-                  <svg
-                    className="btn-icon copied-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-                  </svg>
-                ) : (
-                  <svg
-                    className="btn-icon"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-                    <path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
-                  </svg>
-                )}
                 <span>{copiedTarget === "brief" ? "Copied" : "Copy Brief"}</span>
               </button>
               <button
@@ -578,34 +864,6 @@ export function BriefReadyApp() {
                 className="btn-solid-md"
                 onClick={() => handleCopy("questions")}
               >
-                {copiedTarget === "questions" ? (
-                  <svg
-                    className="btn-icon copied-check"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-                  </svg>
-                ) : (
-                  <svg
-                    className="btn-icon"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-                    <path d="M10.5 5.5V3.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
-                  </svg>
-                )}
                 <span className="label-desktop">
                   {copiedTarget === "questions"
                     ? "Copied"
@@ -632,7 +890,7 @@ export function BriefReadyApp() {
         </div>
         <p className="footer-note">
           Quotes prove verbatim words — review meaning alongside each quote ·
-          Browser-only drafts · No sign-in required
+          Browser-only jobs · No sign-in required
         </p>
       </footer>
     </div>
