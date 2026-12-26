@@ -233,7 +233,10 @@ describe("verify() — full response integrity", () => {
 
     const verified = verify(extraction, "Build a modern website quickly");
     assert.equal(verified.items[0]?.status, "unverified");
-    assert.equal(verified.items[1]?.status, "unclear");
+    assert.equal(
+      verified.items.some((item) => item.field === "Style"),
+      false,
+    );
     assert.ok(verified.vagueTerms.includes("modern"));
     assert.ok(verified.vagueTerms.includes("quickly"));
     assert.ok(!verified.vagueTerms.includes("hallucinatedTerm"));
@@ -284,7 +287,7 @@ describe("verify() — full response integrity", () => {
     assert.deepEqual(verified.questions, []);
   });
 
-  it("promotes leftover vague terms to Unclear when the provider omitted them", () => {
+  it("keeps leftover hedges in vagueTerms without creating Style / Clarity cards", () => {
     const text = "Build a modern website quickly.";
     const extraction: ExtractionResult = {
       items: [
@@ -316,11 +319,12 @@ describe("verify() — full response integrity", () => {
     };
 
     const verified = verify(extraction, text);
-    const unclearQuotes = verified.items
-      .filter((item) => item.status === "unclear")
-      .map((item) => item.sourceQuote?.toLowerCase());
-    assert.ok(unclearQuotes.includes("modern"));
-    assert.ok(unclearQuotes.includes("quickly"));
+    assert.ok(verified.vagueTerms.includes("modern"));
+    assert.ok(verified.vagueTerms.includes("quickly"));
+    assert.equal(
+      verified.items.some((item) => /^style\s*\/\s*clarity/i.test(item.field)),
+      false,
+    );
     assert.equal(
       verified.items.find((item) => item.field === "Pages")?.status,
       "missing",
@@ -345,11 +349,12 @@ describe("verify() — full response integrity", () => {
     };
 
     const verified = verify(extraction, text);
-    const unclearQuotes = verified.items
-      .filter((item) => item.status === "unclear")
-      .map((item) => item.sourceQuote?.toLowerCase());
-    assert.ok(unclearQuotes.includes("modern"));
-    assert.ok(unclearQuotes.includes("quickly"));
+    assert.ok(verified.vagueTerms.includes("modern"));
+    assert.ok(verified.vagueTerms.includes("quickly"));
+    assert.equal(
+      verified.items.some((item) => /^style\s*\/\s*clarity/i.test(item.field)),
+      false,
+    );
     assert.equal(
       verified.items.find((item) => item.field === "Pages")?.status,
       "missing",
@@ -570,19 +575,116 @@ describe("verify() — full response integrity", () => {
       verified.items.find((item) => item.field === "Deadline")?.status,
       "missing",
     );
-    assert.ok(
-      verified.items.some(
-        (item) =>
-          item.status === "unclear" &&
-          item.sourceQuote?.toLowerCase() === "quickly",
-      ),
+    assert.ok(verified.vagueTerms.includes("quickly"));
+    assert.ok(verified.vagueTerms.includes("modern"));
+    assert.equal(
+      verified.items.some((item) => /^style\s*\/\s*clarity/i.test(item.field)),
+      false,
     );
-    assert.ok(
+  });
+
+  it("does not turn bakery hedges into Unclear cards and confirms a stated purpose", () => {
+    const text =
+      "Need a modern website for a bakery that sells cakes, cookies, and custom orders. Include online ordering, a gallery, and a contact form. Budget around 15k I think. Next month ideally, or maybe the month after.";
+    const extraction: ExtractionResult = {
+      items: [
+        makeItem({
+          id: "1",
+          field: "Features/integrations",
+          value: "online ordering",
+          proposedStatus: "confirmed",
+          sourceQuote: "online ordering",
+        }),
+        makeItem({
+          id: "2",
+          field: "Features/integrations",
+          value: "gallery",
+          proposedStatus: "confirmed",
+          sourceQuote: "gallery",
+        }),
+        makeItem({
+          id: "3",
+          field: "Features/integrations",
+          value: "contact form",
+          proposedStatus: "confirmed",
+          sourceQuote: "contact form",
+        }),
+        makeItem({
+          id: "4",
+          field: "Pages",
+          value: "online ordering, gallery, and contact form",
+          proposedStatus: "unclear",
+          sourceQuote: "Include online ordering, a gallery, and a contact form",
+        }),
+        makeItem({
+          id: "5",
+          field: "Purpose / contact goal",
+          value: "bakery that sells cakes, cookies, and custom orders",
+          proposedStatus: "unclear",
+          sourceQuote: "bakery that sells cakes, cookies, and custom orders",
+        }),
+        makeItem({
+          id: "6",
+          field: "Budget",
+          value: "around 15k I think",
+          proposedStatus: "unclear",
+          sourceQuote: "Budget around 15k I think",
+        }),
+        makeItem({
+          id: "7",
+          field: "Deadline",
+          value: "Next month ideally, or maybe the month after",
+          proposedStatus: "unclear",
+          sourceQuote: "Next month ideally, or maybe the month after",
+        }),
+        makeItem({
+          id: "8",
+          field: 'Style / Clarity: "modern"',
+          value: "modern",
+          proposedStatus: "unclear",
+          sourceQuote: "modern",
+        }),
+        makeItem({
+          id: "9",
+          field: 'Style / Clarity: "ideally"',
+          value: "ideally",
+          proposedStatus: "unclear",
+          sourceQuote: "ideally",
+        }),
+      ],
+      vagueTerms: ["modern", "around", "ideally", "maybe", "I think"],
+      missingFields: ["Pages"],
+      questions: [],
+    };
+
+    const verified = verify(extraction, text);
+    assert.equal(
+      verified.items.some((item) => /^style\s*\/\s*clarity/i.test(item.field)),
+      false,
+    );
+    assert.equal(
+      verified.items.find((item) => /purpose/i.test(item.field))?.status,
+      "confirmed",
+    );
+    assert.equal(
+      verified.items.find((item) => item.field === "Budget")?.status,
+      "unclear",
+    );
+    assert.equal(
+      verified.items.find((item) => item.field === "Deadline")?.status,
+      "unclear",
+    );
+    assert.equal(
+      verified.items.filter((item) => /features\/integrations/i.test(item.field) && item.status === "confirmed").length,
+      3,
+    );
+    assert.equal(
       verified.items.some(
         (item) =>
-          item.status === "unclear" &&
-          item.sourceQuote?.toLowerCase() === "modern",
+          /^pages$/i.test(item.field) &&
+          /gallery|ordering|contact form/i.test(item.value),
       ),
+      false,
     );
   });
 

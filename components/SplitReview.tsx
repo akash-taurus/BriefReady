@@ -12,6 +12,7 @@ export type ReviewTab = "audit" | "deliverables" | "questions";
 
 interface SplitReviewProps {
   originalText: string;
+  replyTexts?: string[];
   items: BriefItem[];
   vagueTerms: string[];
   checklist: ChecklistItem[];
@@ -41,6 +42,7 @@ function preferredScrollBehavior(): ScrollBehavior {
 
 export function SplitReview({
   originalText,
+  replyTexts = [],
   items,
   vagueTerms,
   checklist,
@@ -78,9 +80,14 @@ export function SplitReview({
     };
   }, []);
 
+  const sourceText = useMemo(
+    () => [originalText, ...replyTexts].filter(Boolean).join("\n\n"),
+    [originalText, replyTexts]
+  );
+
   const { segments, quoteMatchCounts } = useMemo(
-    () => buildHighlightSegments(originalText, items, vagueTerms),
-    [originalText, items, vagueTerms]
+    () => buildHighlightSegments(sourceText, items, vagueTerms),
+    [sourceText, items, vagueTerms]
   );
 
   const counts = useMemo(() => {
@@ -228,7 +235,7 @@ export function SplitReview({
             </div>
             <div className="pane-meta-actions">
               <span className="mono-count">
-                {originalText.length.toLocaleString("en-US")} chars
+                {sourceText.length.toLocaleString("en-US")} chars
               </span>
               <button
                 type="button"

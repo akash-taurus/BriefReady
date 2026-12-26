@@ -26,8 +26,9 @@ import {
   MAX_INPUT_CHARS,
   MIN_INPUT_CHARS,
 } from "@/lib/schema";
+import { extractOutOfScopeCandidates } from "@/lib/outOfScopeExtract";
 import type { ExtractErrorResponse, ExtractResponse } from "@/lib/types";
-import { verify } from "@/lib/verification";
+import { verify, verifyOutOfScopeItems } from "@/lib/verification";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -110,7 +111,13 @@ export async function POST(req: Request): Promise<NextResponse> {
     const outcome = await extractWithFallback(originalText);
 
     // Deterministic verification MUST run before returning any items to UI.
-    const verified: ExtractResponse = verify(outcome.result, originalText);
+    const verified: ExtractResponse = {
+      ...verify(outcome.result, originalText),
+      outOfScope: verifyOutOfScopeItems(
+        extractOutOfScopeCandidates(originalText),
+        originalText,
+      ),
+    };
 
     const statusCounts = verified.items.reduce(
       (acc, item) => {

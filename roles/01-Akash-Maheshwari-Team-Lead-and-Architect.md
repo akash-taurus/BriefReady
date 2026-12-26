@@ -61,3 +61,12 @@ Cut line (P2→Round 3): reply re-analysis, exports, multi-client records, accou
 - [ ] Every team member can state: *no verbatim quote ⇒ never Confirmed*
 
 **Do not:** add auth/DB before Gate 3 · let parallel type definitions exist · submit from anyone else's account · plan first submission for 23 Dec morning.
+
+## Round 3 work (Akash Maheshwari)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- Froze `JobRecord`, `JobStatus`, `ReplyDiff`, and `OutOfScopeItem` in `lib/types.ts`.
+- Announced optional verified `outOfScope` on the extract response.
+- Kept public no-login `localStorage` jobs (`briefready:jobs:v1`).
+- Owns merging the Round 3 stack to `main` and the Vercel deploy.

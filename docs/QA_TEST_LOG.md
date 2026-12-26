@@ -108,3 +108,18 @@ Fixtures are defined in [`docs/QA_FIXTURES.md`](QA_FIXTURES.md).
 - `npm run build` (`next build`, Next.js `16.5.3` Turbopack): **Pass** (`/`, `/_not-found`, `/api/extract`, `/icon.svg`)
 - `node scripts/qa-check.mjs https://briefready-sandy-eta.vercel.app`: **Pass** (`8/8` automated checks)
 - *(Historical pre-PR #16 baseline: full `608e515` browser pass & production Vercel log observation of Groq `429` -> Gemini fallback were recorded earlier on 21 Dec before the `feat/obsidian-ui-redesign` merge.)*
+
+---
+
+## 7. Round 3 live matrix (not Pass until deployed URL is checked)
+
+Owner: Adhiraj Thakur. These rows stay `NEEDS_MANUAL_CHECK` until the public URL is exercised in incognito.
+
+| ID | Check | Status |
+|---|---|---|
+| T10 | Paste T10 reply; Pages / Deadline / Content owner Confirmed with reply quotes | NEEDS_MANUAL_CHECK |
+| T11 | Edited field + contradicting reply shows conflict chooser | NEEDS_MANUAL_CHECK |
+| T12 | Two jobs survive refresh; status change persists | NEEDS_MANUAL_CHECK |
+| T13 | `.txt` upload fills the textarea | NEEDS_MANUAL_CHECK |
+| T14 | Markdown download and print include quotes, edits, checklist, out-of-scope | NEEDS_MANUAL_CHECK |
+| T3a | Cafe paste surfaces online ordering out of v1 | NEEDS_MANUAL_CHECK |

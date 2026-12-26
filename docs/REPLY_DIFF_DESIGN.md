@@ -1,6 +1,6 @@
 # Reply Re-analysis Diffing — Round 3 Design Note (M1d)
 
-**Owner:** Mayank Kumar Chauhan (Verification & Core Logic) · **Status:** Design only — **not shipped in Round 2**. Listed as a Round 3 improvement in the submission packet; nothing in the Round 2 UI claims it exists.
+**Owner:** Mayank Kumar Chauhan (Verification & Core Logic) · **Status:** Implemented in `diffBrief()` for Round 3. Live Pass still requires the deployed URL. Listed as a Round 3 improvement in the submission packet; nothing in the Round 2 UI claimed it existed.
 
 ## Goal
 

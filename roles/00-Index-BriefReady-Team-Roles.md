@@ -9,6 +9,8 @@
 2. Your own file below — your tasks, files, acceptance tests
 3. `05-Mayank…` + `04-Sudhanshu…` — the two contracts everyone else consumes
 
+Round 3 member notes live in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md) and at the end of each role file.
+
 ## Role Execution Packs
 
 | # | Person | File | Round 2 outcome (single sentence) |

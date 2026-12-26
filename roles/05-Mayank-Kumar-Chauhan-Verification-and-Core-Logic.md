@@ -73,3 +73,12 @@ Cut: lexicon breadth (keep PDF five: modern/simple/fast/ASAP/quickly), R3 token 
 - [ ] Adhiraj T5/T7 pass on deployed build
 
 **Do not:** LLM self-verification · fuzzy/semantic matching · over-normalise until invented numbers match · mark vague items Confirmed because quote matched.
+
+## Round 3 work (Mayank Kumar Chauhan)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- `diffBrief()`, conflict choice, out-of-scope verification, and confirmed-job scope matching.
+- First-reply id match requires compatible fields.
+- Conversational hedges stay highlightable and do not become Style / Clarity Unclear cards.
+- Direct stated purpose can Confirm; hedged Budget and Deadline stay Unclear.

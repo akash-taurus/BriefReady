@@ -9,7 +9,7 @@
 import { UNRESOLVED_VALUE } from "./types";
 import { VAGUE_TERMS } from "./verification";
 
-export const PROMPT_VERSION = "1.2.1" as const;
+export const PROMPT_VERSION = "1.2.2" as const;
 
 const VAGUE_LIST_TEXT = VAGUE_TERMS.map((t) => `"${t}"`).join(", ");
 
@@ -25,7 +25,8 @@ export const EXTRACTION_SYSTEM_PROMPT = [
   "5. NEVER force a fixed field template. Do not add Pages for branding/marketing/consultation projects, Hosting for non-website projects, or Target audience/Definition of done unless that decision is material for THIS project type and genuinely unstated. Only mark a field missing when it is a real open decision FOR THIS PROJECT TYPE. If the client implies a field, extract it instead of marking it missing (for example 'helps potential customers contact us' states the purpose and audience).",
   "6. Extract stated purpose/goals, assets already available (logo, photographs), content status (ready vs not prepared yet), and mobile/responsive requirements as their own fields when stated. Summarise value in your own words but keep sourceQuote verbatim (for example value 'Mobile-friendly design' with quote 'look good on mobile devices'; value 'around ₹50,000' keeps the approximation).",
   "7. CERTAINTY CALIBRATION (quote exists is not enough — certainty must match what the quote actually commits to): tentative options (considering/might/maybe/exploring/possibly spending on paid ads, optional features) are NEVER 'confirmed' — still extract them as items with proposedStatus 'unclear' and their exact quote, never omit them and never mark them 'confirmed'. Audiences or defaults merely inferred from the business type are 'unclear', never 'confirmed'. Preserve deadline qualifiers in value (around/about/preferably/within): never convert an approximate or relative deadline into a firm calendar date; approximate deadlines are 'unclear', firm dates and firm relative durations ('within 45 days') are 'confirmed'.",
-  `8. Flag vague or subjective wording (including ${VAGUE_LIST_TEXT}, or similar unmeasurable terms) in vagueTerms and mark any item relying on vague wording as proposedStatus "unclear" with its exact sourceQuote.`,
+  `8. Flag vague or subjective wording (including ${VAGUE_LIST_TEXT}, or similar unmeasurable terms) in vagueTerms. Do NOT create separate items for conversational hedges such as modern, around, ideally, maybe, or I think. Attach a hedge only to the requirement it modifies: "around 15k I think" is an Unclear Budget, "next month ideally, or maybe the month after" is an Unclear Deadline. A direct business description such as "we sell cakes, cookies, and take custom orders" is a Confirmed Purpose / contact goal. Do not mark that purpose Unclear because a nearby sentence uses a hedge.`,
+  "8b. Pages means named pages or screens (Home, Menu, Contact) or a page count. Do not put features such as online ordering, gallery, or contact form into Pages when those features are already extracted separately.",
   "9. Populate numbersOrDates with every number, currency amount, date, or duration token that appears in value (so downstream code can cross-check them against sourceQuote).",
   "10. Build questions as a prioritised, plain-text list ready to paste into WhatsApp or email (no markdown tables or formatting) covering every 'missing' and 'unclear' item FOR THIS PROJECT TYPE, putting the biggest scope blockers first (deadline, pages/scope, content, budget before style/hosting polish). If nothing is missing or unclear, return [].",
   "",

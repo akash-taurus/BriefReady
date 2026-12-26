@@ -441,29 +441,6 @@ function quoteOccursOnlyInInstruction(
   return hits.every((sentence) => INSTRUCTION_PATTERN.test(sentence));
 }
 
-function findOriginalTermQuote(originalText: string, term: string): string | null {
-  const pattern = new RegExp(
-    `\\b${escapeRegex(term).replace(/\s+/g, "\\s+")}\\b`,
-    "i",
-  );
-  const match = originalText.match(pattern);
-  return match?.[0] ?? null;
-}
-
-function termAlreadyCited(items: BriefItem[], termQuote: string): boolean {
-  const normalizedTerm = normalize(termQuote);
-  // Count a vague word as surfaced only when an Unclear card is about that
-  // word, not merely because a longer Unclear sentence happens to contain it.
-  return items.some((item) => {
-    if (item.status !== "unclear" || item.sourceQuote == null) return false;
-    const quote = normalize(item.sourceQuote);
-    if (quote === normalizedTerm) return true;
-    return (
-      /^style\s*\/\s*clarity/i.test(item.field) && quote.includes(normalizedTerm)
-    );
-  });
-}
-
 /** Digits, dates, or operational scope words keep a concrete field Confirmed. */
 const CONCRETE_SCOPE_CUE =
   /\d|\b(?:mobile|responsive|pages?|screens?|deadline|hosting|domain|contact form|newsletter)\b/i;
@@ -737,39 +714,104 @@ function dropUnstatedPolishIfComplete(
   };
 }
 
+const CONVERSATIONAL_HEDGE_ONLY =
+  /^(?:modern|simple|fast|quickly|asap|soon|premium|basic|good|nice|professional|around|about|roughly|approximately|ideally|preferably|maybe|perhaps|possibly|i think|just a small)$/i;
+
+const CONCRETE_PURPOSE_PATTERN =
+  /\b(?:sells?|selling|custom\s+orders?|we\s+(?:make|bake|offer|provide)|helps?\s+(?:potential\s+)?customers?|contact us|showcase|purpose|goals?|objectives?)\b/i;
+
+function isConversationalHedgeItem(item: BriefItem): boolean {
+  if (/^style\s*\/\s*clarity\b/i.test(item.field)) return true;
+  if (/^(budget|deadline|timeline|pages|purpose|feature|deliverable)/i.test(item.field)) {
+    return false;
+  }
+  const value = normalize(item.value);
+  const quote = normalize(item.sourceQuote ?? "");
+  return CONVERSATIONAL_HEDGE_ONLY.test(value) || CONVERSATIONAL_HEDGE_ONLY.test(quote);
+}
+
 /**
- * Groq/Gemini sometimes list vagueTerms without emitting Unclear items.
- * Promote any leftover lexicon hit so the audit always shows modern/quickly
- * as Unclear, matching the heuristic path and the judge script.
+ * Conversational hedges stay in `vagueTerms` for source highlighting.
+ * They are not audit requirements, so Style / Clarity cards are dropped
+ * instead of being promoted into the Unclear list.
  */
-function promoteLeftoverVagueTerms(
+function dropConversationalHedgeItems(items: BriefItem[]): BriefItem[] {
+  return items.filter((item) => !isConversationalHedgeItem(item));
+}
+
+function recoverStatedPurpose(
   items: BriefItem[],
-  vagueTerms: readonly string[],
   originalText: string,
 ): BriefItem[] {
-  const next = [...items];
-  const usedIds = new Set(next.map((item) => item.id));
-  let added = 0;
-  for (const term of vagueTerms) {
-    const termQuote = findOriginalTermQuote(originalText, term);
-    if (!termQuote || termAlreadyCited(next, termQuote)) continue;
-    added += 1;
-    let id = `vague-${added}`;
-    while (usedIds.has(id)) {
-      added += 1;
-      id = `vague-${added}`;
-    }
-    usedIds.add(id);
-    next.push({
-      id,
-      field: `Style / Clarity: "${termQuote}"`,
-      value: termQuote,
-      status: "unclear",
-      sourceQuote: termQuote,
-      numbersOrDates: [],
-    });
+  const match = originalText.match(
+    /\b(?:we|i)\s+sell\b[^.!?\n]{0,90}|\bsells?\s+[^.!?\n]{3,70}|\b(?:take|takes|taking)\s+custom\s+orders?\b/i,
+  );
+  if (!match) return items;
+  const quote = match[0].trim();
+  if (
+    TENTATIVE_PATTERN.test(quote) ||
+    VAGUE_TERM_REGEX.test(quote) ||
+    APPROX_DEADLINE_PATTERN.test(quote)
+  ) {
+    return items;
   }
-  return next;
+
+  const existing = items.find((item) => /purpose|contact\s+goal/i.test(item.field));
+  const confirmed: BriefItem = {
+    id: existing?.id ?? "purpose-1",
+    field: existing?.field ?? "Purpose / contact goal",
+    value: quote,
+    status: "confirmed",
+    sourceQuote: quote,
+    numbersOrDates: [],
+  };
+  if (!existing) return [...items, confirmed];
+  return items.map((item) =>
+    /purpose|contact\s+goal/i.test(item.field) ? confirmed : item,
+  );
+}
+
+function confirmConcretePurpose(items: BriefItem[]): BriefItem[] {
+  return items.map((item) => {
+    if (!/purpose|contact\s+goal/i.test(item.field)) return item;
+    if (item.status !== "unclear" || !item.sourceQuote) return item;
+    const quote = item.sourceQuote;
+    if (
+      TENTATIVE_PATTERN.test(quote) ||
+      VAGUE_TERM_REGEX.test(quote) ||
+      APPROX_DEADLINE_PATTERN.test(quote)
+    ) {
+      return item;
+    }
+    if (!CONCRETE_PURPOSE_PATTERN.test(quote) && !CONCRETE_PURPOSE_PATTERN.test(item.value)) {
+      return item;
+    }
+    return { ...item, status: "confirmed" };
+  });
+}
+
+function dropFeatureDumpPages(items: BriefItem[]): BriefItem[] {
+  const featureBlob = items
+    .filter(
+      (item) =>
+        /^feature:/i.test(item.field) || /features?\s*\/\s*integrations?/i.test(item.field),
+    )
+    .map((item) => normalize(`${item.field} ${item.value} ${item.sourceQuote ?? ""}`))
+    .join(" ");
+  if (!featureBlob) return items;
+
+  return items.filter((item) => {
+    if (!/^pages\b/i.test(item.field) || item.status === "missing") return true;
+    const text = normalize(`${item.value} ${item.sourceQuote ?? ""}`);
+    const namesRealPages =
+      /\b\d+\s*(?:pages?|screens?)\b|\b(?:home|about|menu|services|contact)\s+page\b|\bpages?\s*:/i.test(
+        text,
+      );
+    if (namesRealPages) return true;
+    const featureWords = ["ordering", "gallery", "contact", "form", "blog", "shop"];
+    const onlyFeatures = featureWords.some((word) => text.includes(word));
+    return !onlyFeatures;
+  });
 }
 
 function questionTopic(question: string): string | null {
@@ -928,16 +970,21 @@ export function verify(
     recoverStatedContentOwner(
       recoverStatedDeadline(
         recoverStatedBudget(
-          promoteLeftoverVagueTerms(
-            keepVagueOnlyDeadlineMissing(
-              ensureMissingAuditItems(
-                promoteLeftoverVagueTerms(keptItems, vagueTerms, originalText),
-                extraction.missingFields,
-                projectType,
-                hasStatedAudienceOrPurpose,
+          recoverStatedPurpose(
+            confirmConcretePurpose(
+              dropFeatureDumpPages(
+                dropConversationalHedgeItems(
+                  keepVagueOnlyDeadlineMissing(
+                    ensureMissingAuditItems(
+                      dropConversationalHedgeItems(keptItems),
+                      extraction.missingFields,
+                      projectType,
+                      hasStatedAudienceOrPurpose,
+                    ),
+                  ),
+                ),
               ),
             ),
-            vagueTerms,
             originalText,
           ),
           originalText,

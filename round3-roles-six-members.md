@@ -10,6 +10,8 @@
 
 All six people stay assigned. No role is dropped or merged. Work starts only after the Round 3 clock opens at Sat 26 Dec 2026, 23:59 IST. Planning before that is allowed.
 
+Completed Round 3 work is listed under each member in [`docs/ROUND3_CONTRIBUTIONS.md`](docs/ROUND3_CONTRIBUTIONS.md). Live Pass still requires the deployed URL.
+
 **Judge rule:** the product must open on a public link with no sign-in. Keep the existing flow working: Paste, Extract, Verify, Review/Edit, Copy. Round 3 adds the three named improvements on top of that flow.
 
 **Read first:** `lib/types.ts`, `docs/REPLY_DIFF_DESIGN.md`, `docs/QA_FIXTURES.md` (T10 and T3a), `app/api/extract/route.ts`, `lib/verification.ts`, `lib/storage.ts`, `components/BriefReadyApp.tsx`.

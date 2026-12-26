@@ -68,3 +68,11 @@ Prioritise T5,T7,T8,T9,T11 + judge script; defer T3/T10-depth and PDF polish. **
 - [ ] A judge finds no unsupported claim in PDF/README
 
 **Do not:** test only happy path · mark pass from code · promise R3 features as shipped · submit separately (Akash only).
+
+## Round 3 work (Adhiraj Thakur)
+
+Recorded in [`../docs/ROUND3_CONTRIBUTIONS.md`](../docs/ROUND3_CONTRIBUTIONS.md).
+
+- Added T10–T14 fixtures and the Round 3 live matrix.
+- Live rows stay `NEEDS_MANUAL_CHECK` until the deployed URL is tested.
+- README and contribution notes must not claim Round 3 is live before that Pass.
