@@ -2014,6 +2014,157 @@ body {
   }
 }
 
+/* Round 3 — jobs, reply diff, out-of-scope, sign-off print */
+.job-bar {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 12px 20px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.job-bar-list,
+.job-bar-actions,
+.reply-sample-row,
+.conflict-actions,
+.sticky-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.job-pill,
+.job-chip,
+.job-title-input,
+.job-status-select {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+}
+
+.job-pill {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.job-pill.active {
+  border-color: var(--border-strong);
+  background: var(--soft);
+}
+
+.job-chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.job-title-input,
+.job-status-select {
+  border-radius: 10px;
+}
+
+.job-bar-empty,
+.reply-hint,
+.oos-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.reply-panel,
+.oos-section {
+  max-width: 1400px;
+  margin: 16px auto 0;
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.reply-textarea {
+  width: 100%;
+  min-height: 110px;
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+}
+
+.diff-counts {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  margin: 12px 0;
+}
+
+.diff-rows,
+.oos-section ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.diff-row,
+.oos-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.conflict-box {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.signoff-print {
+  display: none;
+}
+
+.txt-upload {
+  cursor: pointer;
+}
+
+@media print {
+  .top-nav,
+  .job-bar,
+  .sticky-action-bar,
+  .app-footer,
+  .reply-panel,
+  .reply-sample-row,
+  .workspace,
+  .oos-section,
+  .skip-link {
+    display: none !important;
+  }
+
+  .signoff-print {
+    display: block;
+    color: #111;
+    background: #fff;
+    padding: 24px;
+  }
+
+  .signoff-print pre {
+    white-space: pre-wrap;
+    font-family: Georgia, serif;
+    font-size: 12pt;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
