@@ -40,6 +40,10 @@ export const UI_COPY = {
   printSignOff: "Print / Save as PDF",
   uploadTxt: "Upload .txt",
   newJob: "New job",
+  savedJobs: "Saved jobs",
+  deleteJob: "Delete job",
+  deleteJobConfirm: (title: string) =>
+    `Delete "${title}"? This removes the saved brief from this browser.`,
   renameJob: "Rename",
   outOfScopeHeading: "Out of scope",
   outOfScopeEmpty: "No out-of-scope lines stated.",

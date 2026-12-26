@@ -289,6 +289,25 @@ export function jobFromLegacyDraft(draft: StoredBriefDraft): JobRecord {
   };
 }
 
+export function removeJobFromWorkspace(
+  workspace: JobWorkspace,
+  jobId: string
+): JobWorkspace {
+  const index = workspace.jobs.findIndex((job) => job.id === jobId);
+  if (index < 0) return workspace;
+
+  const jobs = workspace.jobs.filter((job) => job.id !== jobId);
+  const deletedActive = workspace.activeJobId === jobId;
+  const neighbor = jobs[Math.min(index, jobs.length - 1)] ?? null;
+
+  return {
+    version: 1,
+    jobs,
+    activeJobId: deletedActive ? (neighbor?.id ?? null) : workspace.activeJobId,
+    savedAt: new Date().toISOString(),
+  };
+}
+
 export function emptyWorkspace(): JobWorkspace {
   return {
     version: 1,

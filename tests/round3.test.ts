@@ -8,6 +8,7 @@ import {
   createEmptyJob,
   jobFromLegacyDraft,
   parseJobWorkspace,
+  removeJobFromWorkspace,
 } from "../lib/storage";
 import { verifyOutOfScopeItems } from "../lib/verification";
 import { parseWhatsAppExport } from "../lib/whatsapp";
@@ -90,6 +91,41 @@ describe("Round 3 job workspace storage", () => {
     const job = createEmptyJob("Cafe site");
     assert.equal(job.title, "Cafe site");
     assert.equal(job.status, "draft");
+  });
+
+  it("removes a job and selects a neighbor when the active job is deleted", () => {
+    const first = createEmptyJob("Job 1");
+    const second = createEmptyJob("Job 2");
+    const third = createEmptyJob("Job 3");
+    const next = removeJobFromWorkspace(
+      {
+        version: 1,
+        activeJobId: second.id,
+        jobs: [first, second, third],
+        savedAt: "2026-12-26T00:00:00.000Z",
+      },
+      second.id
+    );
+    assert.deepEqual(
+      next.jobs.map((job) => job.title),
+      ["Job 1", "Job 3"]
+    );
+    assert.equal(next.activeJobId, third.id);
+  });
+
+  it("clears the active job when the last saved job is deleted", () => {
+    const only = createEmptyJob("Job 1");
+    const next = removeJobFromWorkspace(
+      {
+        version: 1,
+        activeJobId: only.id,
+        jobs: [only],
+        savedAt: "2026-12-26T00:00:00.000Z",
+      },
+      only.id
+    );
+    assert.equal(next.jobs.length, 0);
+    assert.equal(next.activeJobId, null);
   });
 });
 
