@@ -83,6 +83,11 @@ export interface ExtractResponse {
   missingFields: string[];
   /** Prioritised questions built from unclear + missing items. */
   questions: string[];
+  /**
+   * Optional Round 3 addition (announced 26 Dec 2026). Existing clients may
+   * ignore this field. Confirmed only with a verbatim quote.
+   */
+  outOfScope?: OutOfScopeItem[];
 }
 
 /**
