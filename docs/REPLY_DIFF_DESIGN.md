@@ -8,7 +8,7 @@ Paste the client's follow-up reply; re-run extraction + verification; transition
 
 ## Matching
 
-- Match re-extracted items to existing brief items by stable `id` first, then by normalized `field` (the `id` survives within a draft; field is the cross-session fallback).
+- Match re-extracted items to existing brief items by stable `id` first, then by normalized `field` (the `id` survives within a draft; field is the cross-session fallback). An `id` match is accepted only when the fields are compatible, so a fresh reply extract that reuses `item-1` cannot overwrite a different field.
 - Fields edited by the user (`editedByUser === true`) are **never overwritten silently**: if the reply contradicts an edited value, surface a conflict row ("You set X to …; client reply says …") and let the user choose.
 
 ## Transitions (fail-closed, same verify() engine)

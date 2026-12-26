@@ -746,6 +746,47 @@ describe("diffBrief() — M3a reply-diff engine", () => {
     expect(diff.rows.every((row) => row.kind === "answered")).toBe(true);
   });
 
+  it("does not apply a first-reply item to a different field just because positional ids collide", () => {
+    const existing: BriefItem[] = [
+      makeBriefItem({
+        id: "item-1",
+        field: "Pages",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      }),
+      makeBriefItem({
+        id: "item-2",
+        field: "Deadline",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      }),
+    ];
+    const replyText = "Launch deadline is 20 July 2026.";
+    const replyItems: RawBriefItem[] = [
+      makeRawReplyItem({
+        id: "item-1",
+        field: "Deadline",
+        value: "20 July 2026",
+        sourceQuote: "Launch deadline is 20 July 2026",
+        numbersOrDates: ["20 July 2026"],
+      }),
+    ];
+
+    const diff = diffBrief(existing, replyItems, replyText);
+    const pages = diff.items.find((item) => item.field === "Pages");
+    const deadline = diff.items.find((item) => item.field === "Deadline");
+
+    expect(pages?.status).toBe("missing");
+    expect(pages?.value).toBe(UNRESOLVED_VALUE);
+    expect(deadline?.status).toBe("confirmed");
+    expect(deadline?.value).toBe("20 July 2026");
+    expect(deadline?.sourceQuote).toBe("Launch deadline is 20 July 2026");
+  });
+
   it("handles Missing -> Unclear/Unverified (still_open) and Unclear -> Confirmed (clarified)", () => {
     const existing: BriefItem[] = [
       makeBriefItem({

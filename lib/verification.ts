@@ -748,13 +748,20 @@ function promoteLeftoverVagueTerms(
   originalText: string,
 ): BriefItem[] {
   const next = [...items];
+  const usedIds = new Set(next.map((item) => item.id));
   let added = 0;
   for (const term of vagueTerms) {
     const termQuote = findOriginalTermQuote(originalText, term);
     if (!termQuote || termAlreadyCited(next, termQuote)) continue;
     added += 1;
+    let id = `vague-${added}`;
+    while (usedIds.has(id)) {
+      added += 1;
+      id = `vague-${added}`;
+    }
+    usedIds.add(id);
     next.push({
-      id: `vague-${added}`,
+      id,
       field: `Style / Clarity: "${termQuote}"`,
       value: termQuote,
       status: "unclear",
@@ -1637,14 +1644,11 @@ function matchItemForDiff(
   excludedIds: ReadonlySet<string>,
   jobStatus?: JobStatus,
 ): ItemMatchResult | null {
-  if (jobStatus !== "confirmed") {
-    return matchExistingItem(existingItems, incoming, excludedIds);
-  }
-
-  // On confirmed jobs, independent extractions of later scope-addition messages
-  // often reuse positional IDs ("item-1"). Only match by ID when fields are
-  // compatible, otherwise fall back to normalized field so unrelated confirmed
-  // items are never overwritten by ID collisions.
+  // Independent reply / scope-addition extractions often reuse positional IDs
+  // such as "item-1". Match by ID only when the fields are compatible, then
+  // fall back to normalized field so an unrelated item is never overwritten.
+  // `jobStatus` is kept for callers; the same guard applies on the first reply.
+  void jobStatus;
   const incomingId = incoming.id.trim();
   if (incomingId.length > 0) {
     const byId = existingItems.find(
