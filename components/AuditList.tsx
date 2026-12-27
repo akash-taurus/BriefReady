@@ -70,9 +70,15 @@ export function AuditList({
         data-item-id={item.id}
         tabIndex={0}
         style={{ animationDelay: `${Math.min(staggerIndex, 6) * 40}ms` }}
-        className={`audit-card${isActive ? " active" : ""}${
-          isPeek ? " peek" : ""
-        }${isPulse ? " pulse" : ""}${isLinkedPulse ? " link-pulse" : ""}`}
+        className={`audit-card status-${
+          item.status === "confirmed"
+            ? "confirmed"
+            : item.status === "unclear"
+            ? "unclear"
+            : "missing"
+        }${isActive ? " active" : ""}${isPeek ? " peek" : ""}${
+          isPulse ? " pulse" : ""
+        }${isLinkedPulse ? " link-pulse" : ""}`}
         onClick={() => {
           if (!isEditing) onSelectItem(item);
         }}
@@ -189,7 +195,10 @@ export function AuditList({
     <div className="audit-groups">
       <section aria-labelledby="group-confirmed" className="audit-section">
         <h2 className="audit-group-label" id="group-confirmed">
-          CONFIRMED <span className="group-count">({confirmed.length})</span>
+          <span className="group-dot confirmed" aria-hidden="true" />
+          <span>Confirmed</span>
+          <span className="group-count">{confirmed.length}</span>
+          <span className="group-line" aria-hidden="true" />
         </h2>
         {confirmed.length === 0 ? (
           <p className="group-empty">No confirmed items extracted</p>
@@ -202,7 +211,10 @@ export function AuditList({
 
       <section aria-labelledby="group-unclear" className="audit-section">
         <h2 className="audit-group-label" id="group-unclear">
-          UNCLEAR <span className="group-count">({unclear.length})</span>
+          <span className="group-dot unclear" aria-hidden="true" />
+          <span>Unclear</span>
+          <span className="group-count">{unclear.length}</span>
+          <span className="group-line" aria-hidden="true" />
         </h2>
         {unclear.length === 0 ? (
           <p className="group-empty">No unclear wording flagged</p>
@@ -215,8 +227,10 @@ export function AuditList({
 
       <section aria-labelledby="group-missing" className="audit-section">
         <h2 className="audit-group-label" id="group-missing">
-          MISSING — TO BE CONFIRMED{" "}
-          <span className="group-count">({unresolved.length})</span>
+          <span className="group-dot missing" aria-hidden="true" />
+          <span>Missing — To Be Confirmed</span>
+          <span className="group-count">{unresolved.length}</span>
+          <span className="group-line" aria-hidden="true" />
         </h2>
         {unresolved.length === 0 ? (
           <p className="group-empty">No missing items</p>

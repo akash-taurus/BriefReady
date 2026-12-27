@@ -421,6 +421,15 @@ export function JobBar({
                       <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
                     </svg>
                   </button>
+                  {job.items.length > 0 && (
+                    <span className="job-row-progress">
+                      {
+                        job.items.filter((item) => item.status === "confirmed")
+                          .length
+                      }
+                      /{job.items.length} confirmed
+                    </span>
+                  )}
                 </div>
 
                 {isStatusOpen && (

@@ -13,6 +13,16 @@
 
 ---
 
+## 2-Minute Judge Demo Flow
+
+1. **Try a messy or vague request:** Click **`Sample .txt`** (parses a timestamped WhatsApp export) or **`Vague 1-liner`**, then click **Analyze request** (`Cmd/Ctrl+Enter`).
+2. **Audit quotes & gaps:** Click any `Confirmed` / `Unclear` card on the right to jump to its highlighted quote on the left; unstated fields stay **`To be confirmed`**, and any excluded scope appears under **`Out of scope`**.
+3. **Edit inline:** Click **Edit** on any field or checklist item to add an explicit **`Edited by user`** tag (and rename/set job status inline in the **`Saved jobs`** sidebar).
+4. **Test Round-Trip Reply & Scope Additions:** Open the **`Reply`** tab, click **`Try T10 reply`** or **`Try conflicting reply`** (resolve conflicts via `Keep current` / `Accept reply` without losing edits), or switch the job status to `Confirmed` and click **`Try scope addition`**.
+5. **Export & Share:** Use the sticky top **`Copy ▾`** menu (`Copy for WhatsApp / Email` / `Copy Brief`) or **`Export ▾`** menu (`Download Markdown` / `Print / Save as PDF` for a white-paper client sign-off sheet).
+
+---
+
 ## Screenshots
 
 <!-- Drop 3 PNGs into docs/screenshots/ and uncomment to preview inline:
@@ -39,12 +49,12 @@ BriefReady extracts structured scope items from raw client text, **deterministic
 - **2-Step Processing State:** Displays `Extract structured requirements` -> `Verify verbatim quotes & numbers in code` and renders nothing before deterministic verification completes.
 - **Matte Graphite & Warm Paper SaaS UI:** Low-glare dark-first theme (`#151517` / `#1C1C1F`) paired with a warm paper light theme (`#EFECE6` / `#F8F6F2`), View Transitions optical crossfade (`ThemeToggle`), custom `24x24` document-with-tick SVG mark + `BETA` pill, and centered 5-step workflow pill (`1 Paste -> 5 Copy`).
 - **Deterministic Quote Verification (`verify()` R1–R6):** Rejects empty/short quotes (R1), fabricated quotes (R2), number/date mismatches (R3), vague terms (R4 -> `Unclear`), unstated fields (R5 -> `"To be confirmed"`), and instruction-only prompt injections (R6). Context-aware field selection and certainty calibration run under prompt `1.2.2`, keeping conversational hedges in `vagueTerms` instead of false `Style / Clarity` cards.
-- **Split-Screen Evidence Review & Bidirectional Highlighting:** Source text (`originalText` + `replyTexts`) on the left with `<mark>` quote highlights; grouped `Confirmed`, `Unclear`, and `Missing / To be confirmed` cards, `Deliverables`, `Questions` (with `Unclear` vs `Missing` reason badges), and `Reply` tabs on the right (`SplitReview`, `AuditList`, `BriefEditor`, `QuestionsPanel`).
+- **Split-Screen Evidence Review & Bidirectional Highlighting:** Source text (`originalText` plus labeled `--- Client reply N ---` sections) on the left with `<mark>` quote highlights; grouped `Confirmed`, `Unclear`, and `Missing / To be confirmed` cards, `Deliverables`, `Questions` (with `Unclear` vs `Missing` reason badges), and `Reply` tabs on the right (`SplitReview`, `AuditList`, `BriefEditor`, `QuestionsPanel`).
 - **Inline Editing & Copy-Ready Outputs:** Edit brief items or checklist rows inline (`Edited by user` badge stays distinct from verbatim quotes) and copy via **Copy for WhatsApp / Email** (plain numbered text) and **Copy Brief**.
 
 ### Round 3 Additions (Live on Main)
 - **Client Reply Re-Analysis & Conflict Diffing (`Reply` tab, `ReplyDiffPanel`, `diffBrief()`):** Paste follow-up client replies (`Try T10 reply` / `Try conflicting reply` / `Try scope addition` presets built in) to transition `Missing -> Confirmed` or `Unclear -> Confirmed` strictly with verbatim **reply** quotes. Contradictions against `Confirmed` or `Edited by user` values open a per-item conflict chooser (`Keep current` / `Accept reply`) without silently overwriting user edits, and confirmed jobs surface a contextual prompt for 1-click mid-project scope additions. Repeated identical replies are handled idempotently without duplicating items or quotes.
-- **Saved Client Job Workspace (`JobBar`, `JobStatusChip`, `briefready:jobs:v1`):** Browser-only `localStorage` multi-job workspace in a sticky left rail (compact horizontal strip on `<= 860px` mobile) with `New job`, job switching, inline delete confirmation, `Job title` editing, `Draft` / `Awaiting reply` / `Confirmed` statuses (colour + icon + text), active `replyDiff` refresh recovery, and automatic migration from legacy `briefready:draft:v1`.
+- **Saved Client Job Workspace (`JobBar`, `JobStatusChip`, `briefready:jobs:v1`):** Browser-only `localStorage` multi-job workspace in a full-height ChatGPT-style collapsible left rail on desktop (and slide-over drawer on `<= 860px` mobile) with `+ New job`, inline double-click/pencil title renaming, inline status menu (`Draft` / `Awaiting reply` / `Confirmed`, colour + icon + text), inline delete confirmation, active `replyDiff` refresh recovery, and automatic migration from legacy `briefready:draft:v1`.
 - **Sign-Off Exports, Out-of-Scope Verification & WhatsApp `.txt` Intake:**
   - **Markdown & Print/PDF Sign-Off (`lib/signoff.ts`, `SignOffPrint.tsx`):** `Download Markdown` (`.md`) and agency-grade `@media print` / **Print / Save as PDF** white-paper layout including verbatim quotes, `Edited by user` tags, deliverables checklist, `Out of scope` boundaries, page-break protection, and a `Client Sign-Off` block.
   - **WhatsApp `.txt` Upload (`lib/whatsapp.ts`):** Aligned `Upload .txt` button + 1-click `Sample .txt` preset stripping timestamps/names, falling back gracefully for plain untimestamped `.txt` files, rejecting empty/binary files, and windowing >12,000-character exports cleanly.
@@ -117,7 +127,7 @@ npm run build        # Production build check (matches Vercel build)
 
 | Check | Command / Target | Verified Result | Reference |
 |-------|------------------|-----------------|-----------|
-| **Node Unit & Round 3 Suite** | `npm test` (`tsx --test tests/*.test.ts`) | **116/116 passed** across **28 suites** (`0` failed) | `tests/*.test.ts` |
+| **Node Unit & Round 3 Suite** | `npm test` (`tsx --test tests/*.test.ts`) | **118/118 passed** across **28 suites** (`0` failed) | `tests/*.test.ts` |
 | **Vitest Verification Suite** | `npm run test:vitest` (`vitest run __tests__`) | **73/73 passed** across **2 files** (`30` + `43`) | `__tests__/*.ts` |
 | **Typecheck & Production Build** | `npm run typecheck` + `npm run build` | **0 TypeScript errors**; clean Next.js `16.5.3` build | `tsconfig.json` |
 | **Live Deployment QA (R2 & R3)** | https://briefready-sandy-eta.vercel.app | Live `T1`–`T14`, security scan (`0` leaked keys), `0` P0 blockers | [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md) |
@@ -178,4 +188,4 @@ npm run build        # Production build check (matches Vercel build)
 | **Shikhar Gupta** | UI/UX & Interactive Features | [`design-system/`](design-system/README.md) tokens, badge & highlight specs, Round 3 reply/job/sign-off copy in [`design-system/07-round3-reply-jobs-signoff.md`](design-system/07-round3-reply-jobs-signoff.md) and [`lib/copy.ts`](lib/copy.ts) |
 | **Sudhanshu Sharma** | Backend & AI Pipeline | [`app/api/extract/route.ts`](app/api/extract/route.ts), [`lib/prompts.ts`](lib/prompts.ts) (`1.2.2`), [`lib/providers.ts`](lib/providers.ts), [`lib/whatsapp.ts`](lib/whatsapp.ts), [`lib/outOfScopeExtract.ts`](lib/outOfScopeExtract.ts), fallback chain |
 | **Mayank Kumar Chauhan** | Verification & Core Logic | [`lib/verification.ts`](lib/verification.ts) (`verify`, `diffBrief`, `applyConflictChoice`, `verifyOutOfScopeItems`, hedge filtering), [`lib/heuristic.ts`](lib/heuristic.ts), verification unit suites |
-| **Adhiraj Thakur** | Research, QA, Docs & Frontend UI Redesign | Matte Graphite & Warm Paper UI redesign & Round 3 UI/reliability hardening ([`app/globals.css`](app/globals.css), [`components/`](components/BriefReadyApp.tsx), `@media print` sign-off), [`docs/QA_TEST_LOG.md`](docs/QA_TEST_LOG.md), [`docs/QA_FIXTURES.md`](docs/QA_FIXTURES.md), [`docs/ROUND3_PDF_PATCH.md`](docs/ROUND3_PDF_PATCH.md), [`README.md`](README.md) |
+| **Adhiraj Thakur** | Frontend UI, Reliability & QA / Docs | UI redesign & Round 3 UI polish (`Upload .txt` alignment, `Sample .txt`, cleaned `Saved jobs` rail with inline rename/status & mobile drawer, 4th `Reply` tab + 1-click demo chips, collapsed empty `Out of scope`, reply dividers), agency-grade `@media print` & [`SignOffPrint`](components/SignOffPrint.tsx) layout, reliability hardening & bug fixes (double-click locks, same-reply idempotency, bad/binary/plain `.txt` guards, refresh recovery, `Unclear` vs `Missing` question badges, clearing stale reply questions, non-active job persistence, preserving edited missing values in Markdown export, isolating reply errors), plus T10–T14 fixtures, live QA ([`QA_TEST_LOG.md`](docs/QA_TEST_LOG.md), [`QA_FIXTURES.md`](docs/QA_FIXTURES.md)), [`README.md`](README.md), [`ROUND3_PDF_PATCH.md`](docs/ROUND3_PDF_PATCH.md), [`SUBMISSION_FORM_COPY.md`](docs/SUBMISSION_FORM_COPY.md), and roadmap *(while Keshav Bhandari owns Frontend Lead core Round 3 wiring)* |

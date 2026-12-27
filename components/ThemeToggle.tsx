@@ -75,6 +75,7 @@ export function ThemeToggle() {
       className="nav-btn theme-toggle"
       onClick={toggle}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
     >
       <span key={theme} className="theme-icon-swap" aria-hidden="true">
         {isDark ? (
@@ -103,9 +104,6 @@ export function ThemeToggle() {
             <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z" />
           </svg>
         )}
-      </span>
-      <span className="theme-toggle-label">
-        {isDark ? "Light mode" : "Dark mode"}
       </span>
     </button>
   );

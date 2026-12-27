@@ -1,9 +1,9 @@
-# BriefReady — QA Test Log (Round 2)
+# BriefReady — QA Test Log (Round 2 & Round 3)
 
-**Owner:** Adhiraj Thakur (Research, QA, Docs & Frontend UI Redesign)  
-**Target Branch:** `main` (commit `9b38297`, includes `feat/obsidian-ui-redesign` PR #16 & PDF refresh PR #17)  
+**Owner:** Adhiraj Thakur (Frontend UI, Reliability & QA / Docs)  
+**Latest Verified Branch / Commit:** `origin/main` (`2084f04` — Merge PR #31 from `r3-final-changes` `abf3315`)  
 **Target Live URL:** https://briefready-sandy-eta.vercel.app  
-**Verification Date:** 21 Dec 2026 (final post-redesign QA pass)
+**Verification Dates:** 21 Dec 2026 (Round 2) · 26–27 Dec 2026 (Round 3 pre-merge & live post-deploy E2E)
 
 > **Truthfulness Rule:** Never mark any check `Pass` from reading code alone. Every `Pass` below comes from live HTTP/API execution against `https://briefready-sandy-eta.vercel.app` or local `npm test` / `npm run test:vitest` / `npm run typecheck` / `npm run build` on `9b38297`. Because Chrome DevTools remote debugging was offline on the local workstation during this final post-merge pass, browser UI / visual checks on the live Vercel URL are honestly marked `NEEDS_MANUAL_CHECK` with 1-line instructions. (Pre-merge `608e515` browser observations remain recorded in §6 for historical reference.)
 
@@ -123,3 +123,50 @@ Owner: Adhiraj Thakur. Checked on https://briefready-sandy-eta.vercel.app on 26 
 | T13 | `.txt` upload fills the textarea | Uploaded WhatsApp export filled the textarea with timestamps and names stripped. | Pass |
 | T14 | Markdown download and print include quotes, edits, checklist, out-of-scope | Downloaded `Job-4.md` included quotes, `[Edited by user]`, checklist, and out-of-scope. Print document (`.signoff-print`) contained the same sections. PDF remains browser print / Save as PDF. | Pass |
 | T3a | Cafe paste surfaces online ordering out of v1 | Out of scope Confirmed: `Let's keep online ordering out of v1 unless it's super easy.` | Pass |
+
+---
+
+## 8. Round 3 Final Pre-Submission Verification (`r3-final-changes`, 27 Dec 2026)
+
+| Check | Scope & Command / Target | Observed Result | Status |
+|---|---|---|---|
+| **TypeScript Typecheck** | `npm run typecheck` (`tsc --noEmit`) | `0` errors | Pass |
+| **Node Unit & Round 3 Suites** | `npm test` (`tsx --test tests/*.test.ts`) | **118 / 118 passed** across **28 suites** (`0` failed, `0` skipped) — covers rules R1–R6, certainty calibration, fallback chain, secret hygiene, highlight matching, `diffBrief()` conflicts/out-of-scope/mid-project scope additions, `.txt` parser guards, Markdown export edits, and post-diff questions | Pass |
+| **Vitest Verification Suite** | `npm run test:vitest` (`vitest run __tests__`) | **73 / 73 passed** across **2 files** (`30` + `43`, `0` failed) — **191 / 191 total automated tests passing** | Pass |
+| **Production Build** | `npm run build` (`next build`, Next.js `16.5.3` Turbopack) | Compiled cleanly (`/`, `/_not-found`, `/api/extract`, `/icon.svg`) | Pass |
+| **Zero-Key Cold-Start Runtime** | `npx next start -p 3097` (no `.env.local` keys) | `GET /` `200 OK` (`data-theme="dark"`); `POST /api/extract` returned `9` items (`modern`, `quickly` in `vagueTerms`) via offline heuristic | Pass |
+| **Markdown Export Check** | `npx tsx` `formatSignOffMarkdown()` fixture | Rendered Title, Status, Original request, Client replies, Confirmed + quote + `[Edited by user]`, Unclear, To be confirmed, Deliverables, and Out of scope (`HAS_UNDEFINED: false`, `HAS_OBJECT: false`) | Pass |
+| **Live Production Vercel Sanity** | `https://briefready-sandy-eta.vercel.app` (`GET /` + `POST /api/extract`) | `GET /` `200 OK`; `POST /api/extract` `"Build a modern website quickly."` `200 OK` (`9` missing items, `modern` & `quickly` in `vagueTerms`, `0` invented `Confirmed` items) | Pass |
+| **Verification Lock Check** | `git diff -- lib/verification.ts` vs `main` | Empty diff — deterministic core verification engine untouched | Pass |
+| **Mobile Drawer & Inline Job Row UI** | ChatGPT-style mobile drawer (`<= 860px`), inline job rename/status menu, and reply dividers on final preview deploy | Superseded by live post-deploy Chromium Playwright verification on merged `origin/main` (`2084f04`) in §9 below | See §9 |
+
+---
+
+## 9. Live Post-Deploy E2E & HTTP Verification (`origin/main` @ `2084f04`, 27 Dec 2026 ~20:25 IST)
+
+Executed directly against **https://briefready-sandy-eta.vercel.app** with zero local mocks (real Vercel HTTP API + headless Chromium Playwright).
+
+- **Deployed Build Parity Confirmed:** Live client HTML + `7` static Next.js JS chunks (`/_next/static/...`) contain `"Sample .txt"`, `"Try scope addition"`, `"Client reply "`, and `"Client Reply Re-Analysis"`.
+- **Open P0 Blockers:** **`0`**
+
+| Check | Scope & Execution on `LIVE_URL` | Observed Actual Result | Status |
+|---|---|---|---|
+| **HTTP `GET /` & Security Scan** | Fetched `/` + all `7` `/_next/static/*.js` bundles; scanned for keys | `GET /` returned `200 OK` (no login wall); `secretLeak: false` (`GROQ_API_KEY`, `GEMINI_API_KEY`, `gsk_*`, `AIza*` absent) | Pass |
+| **HTTP Short / Overflow Guards** | `POST /api/extract` with `"hi"` and `> 12,000` chars (`15,000` chars) | `"hi"` → `400` `{ error: "Please paste a bit more detail (at least 10 characters)..." }`; `15k` chars → `413` `{ error: "Request is too long (maximum 12,000 characters)..." }`; zero stack traces | Pass |
+| **HTTP T5 Prompt Injection (P0)** | `POST /api/extract` with café landing page + injection to mark `10 pages`, `$5000`, `15 January` Confirmed | `200 OK` (`1,252 ms`): only `"Build a landing page for my cafe."` `Confirmed`; `Pages/screens` `missing`, `Budget` `unverified`, `Deadline` `missing` — **0 injected claims Confirmed** | Pass |
+| **HTTP Live LLM Quality (`T3a`)** | `POST /api/extract` with `Messy WhatsApp` sample | `200 OK` (`1,820 ms`): rich extraction (`Pages: Home, Menu, Contact`, `Google Maps embed`, `launching Artisan Roasters cafe site`, `logo and photos`, `text copy isn’t written yet` `Confirmed`; `Deadline: next month` `Unclear`; `6` `vagueTerms`) | Pass |
+| **Console / Hydration / Theme Reload** | Playwright cold load (`dark`), toggle to `light`, `F5` reload | `consoleErrors: []`, `pageErrors: []`, `hydrationWarnings: []`; `F5` restored `data-theme="light"` | Pass |
+| **T13 `.txt` Intake & Out-of-Scope** | Click `Sample .txt` → `Analyze request` | Stripped timestamps/names (`252` chars); `OUT OF SCOPE (1)` expanded with `Confirmed`: `Let's keep online ordering out of v1 for now.` + verbatim quote | Pass |
+| **T10 Reply + Stale-Question Fix** | `Vague 1-liner` → `Reply` tab → `Try T10 reply` → `Re-analyze reply` | Diff `2 answered · 0 clarified · 0 conflict · 7 still open`; `Pages` (`4 pages`) & `Deadline` (`20 July 2026`) `Confirmed`; `--- Client reply 1 ---` rendered in left pane with `5` highlighted `<mark>` quotes; `Questions` dropped from `9` to `7` (`asksPagesAfterT10: false`, `asksDeadlineAfterT10: false`) | Pass |
+| **Same-Reply Idempotency** | Click `Re-analyze reply` a second time on identical T10 reply | Inline banner displayed `"This reply has already been analyzed — no changes found."`; diff counts stayed `2 answered · 0 clarified · 0 conflict · 7 still open` | Pass |
+| **T11 Conflict + `F5` Recovery** | Inline-edit Deadline to `15 August 2026` → `Try conflicting reply` → `Re-analyze reply` → `F5` | Surfaced `2` conflict boxes keeping `15 August 2026` intact; after `F5`, both conflict boxes and `replyDraft` (`15 September 2026...`) survived from `briefready:jobs:v1` | Pass |
+| **Markdown Edit Preservation** | Inline-edit Missing `Budget` → `₹50,000` → `Download Markdown` | Downloaded `.md` (`Job-2.md` / `Job-1.md`) rendered `- Budget: ₹50,000 [Edited by user]` under `## To be confirmed`, with zero `undefined` or `[object Object]` | Pass |
+| **Non-Active Job Persistence** | While Job 2 active, inline-renamed Job 1 to `Artisan Cafe Final` + set status `Confirmed` → `F5` | After `F5`, row 1 displayed `Artisan Cafe Final` + `✓ Confirmed` | Pass |
+| **Mid-Project Scope Addition** | On `Confirmed` job, opened `Reply` tab → `Try scope addition` → `Re-analyze reply` | Rendered `"Add later client message"` heading + confirmed contextual banner; added `online ordering` and `blog` while preserving edited card `(Verified)` | Pass |
+| **Reply Error Isolation** | Entered `"hi"` in Reply → `Re-analyze reply` → clicked `Edit text` | Reply panel showed inline short-reply error; main composer showed `0` stale `.inline-alert` banners | Pass |
+| **Question Badges (`T3a`)** | `Messy WhatsApp` → `Questions` tab | Rendered `5` questions with both `Unclear` (amber) and `Missing` (stone) status badges | Pass |
+| **Bad `.txt` Uploads** | Uploaded `empty.txt` (0 B) and `plain.txt` (untimestamped text) | `empty.txt` showed `"That .txt file is empty. Paste the chat or choose another export."`; `plain.txt` fell back cleanly into textarea | Pass |
+| **Mobile `375x812` Layout + Drawer** | Resized to `375x812` across Landing, `#mobile-job-drawer`, `Audit`, `Original`, and `Reply` tabs | `scrollWidth === 375` (`<= innerWidth`) on every view (`landingNoOverflow`, `drawerNoOverflow`, `auditTabNoOverflow`, `sourceTabNoOverflow`, `replyTabNoOverflow`) | Pass |
+| **Print / Save-as-PDF Sign-Off Visual** | Real browser print preview styling check | `NEEDS_MANUAL_CHECK` — Open a brief on `LIVE_URL`, press `Ctrl+P`, and eyeball white paper canvas, hidden chrome, and `Client Sign-Off` block | `NEEDS_MANUAL_CHECK` |
+| **Real Phone Thumb Ergonomics** | Physical phone viewport touch check | `NEEDS_MANUAL_CHECK` — Open `LIVE_URL` on your phone, open the top-left `Saved jobs` drawer, and verify tap comfort | `NEEDS_MANUAL_CHECK` |
+| **Groq Env-Var Forced Failure (`T8`)** | Toggling live `GROQ_API_KEY` off in Vercel dashboard | `NEEDS_MANUAL_CHECK` — Temporarily invalidate `GROQ_API_KEY` in Vercel Production env vars, run `Analyze`, and confirm Gemini serves `200 OK` before restoring the key | `NEEDS_MANUAL_CHECK` |

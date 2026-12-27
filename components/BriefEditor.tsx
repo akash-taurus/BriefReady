@@ -52,9 +52,11 @@ export function BriefEditor({
     <div className="deliverables-pane">
       <div className="checklist-section">
         <div className="section-head-row">
-          <h2 className="audit-group-label" style={{ margin: 0 }}>
-            DELIVERABLES CHECKLIST{" "}
-            <span className="group-count">({checklist.length})</span>
+          <h2 className="audit-group-label section-group-heading">
+            <span className="group-dot confirmed" aria-hidden="true" />
+            <span>Deliverables Checklist</span>
+            <span className="group-count">{checklist.length}</span>
+            <span className="group-line" aria-hidden="true" />
           </h2>
           <span className="muted-mono">Check off or add items</span>
         </div>
@@ -119,9 +121,11 @@ export function BriefEditor({
 
       <div className="editor-section">
         <div className="section-head-row">
-          <h2 className="audit-group-label" style={{ margin: 0 }}>
-            EDITABLE BRIEF SUMMARY{" "}
-            <span className="group-count">({items.length})</span>
+          <h2 className="audit-group-label section-group-heading">
+            <span className="group-dot missing" aria-hidden="true" />
+            <span>Editable Brief Summary</span>
+            <span className="group-count">{items.length}</span>
+            <span className="group-line" aria-hidden="true" />
           </h2>
           <span className="muted-mono">Edits tagged &ldquo;Edited by user&rdquo;</span>
         </div>

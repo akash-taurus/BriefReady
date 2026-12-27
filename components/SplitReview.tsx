@@ -221,14 +221,22 @@ export function SplitReview({
   // Reset firstMarkRefs before rendering segments so removed marks don't linger.
   firstMarkRefs.current = {};
 
+  const totalItems = items.length;
+  const verifiedPct =
+    totalItems > 0 ? Math.round((counts.confirmed / totalItems) * 100) : 0;
+  const confirmedPct = totalItems > 0 ? (counts.confirmed / totalItems) * 100 : 0;
+  const unclearPct = totalItems > 0 ? (counts.unclear / totalItems) * 100 : 0;
+  const missingPct =
+    totalItems > 0 ? Math.max(0, 100 - confirmedPct - unclearPct) : 0;
+
   const rightHeading =
     rightTab === "audit"
-      ? "VERIFIED AUDIT"
+      ? "Verified Audit"
       : rightTab === "deliverables"
-      ? "DELIVERABLES & BRIEF"
+      ? "Deliverables & Brief"
       : rightTab === "questions"
-      ? "CLIENT QUESTIONS"
-      : "CLIENT REPLY";
+      ? "Client Questions"
+      : "Client Reply";
 
   return (
     <div className="workspace" data-mobile-tab={mobileTab}>
@@ -264,7 +272,7 @@ export function SplitReview({
           <div className="pane-header">
             <div className="pane-title-stack">
               <h2 className="pane-eyebrow" id="source-heading">
-                ORIGINAL CLIENT MESSAGE
+                Client Message
               </h2>
               <span className="pane-quiet-hint">
                 Click any item to locate quote
@@ -413,6 +421,36 @@ export function SplitReview({
                   ? ` · ${replyDiff.conflicts}`
                   : ""}
               </button>
+            </div>
+          </div>
+
+          <div className="readiness-strip" aria-label="Scope verification readiness">
+            <div className="readiness-meta">
+              <span>
+                {counts.confirmed} Confirmed · {counts.unclear} Unclear ·{" "}
+                {counts.missing} Missing
+              </span>
+              <span className="readiness-pct">{verifiedPct}% verified</span>
+            </div>
+            <div className="readiness-track" aria-hidden="true">
+              {confirmedPct > 0 && (
+                <span
+                  className="readiness-seg readiness-seg-confirmed"
+                  style={{ width: `${confirmedPct}%` }}
+                />
+              )}
+              {unclearPct > 0 && (
+                <span
+                  className="readiness-seg readiness-seg-unclear"
+                  style={{ width: `${unclearPct}%` }}
+                />
+              )}
+              {missingPct > 0 && (
+                <span
+                  className="readiness-seg readiness-seg-missing"
+                  style={{ width: `${missingPct}%` }}
+                />
+              )}
             </div>
           </div>
 

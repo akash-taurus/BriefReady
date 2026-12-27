@@ -1,8 +1,9 @@
 # BriefReady — QA Test Fixtures (Round 2 + Round 3)
 
-**Owner:** Adhiraj Thakur (Research, QA, Docs & Frontend UI Redesign)  
+**Owner:** Adhiraj Thakur (Frontend UI, Reliability & QA / Docs)  
 **Contract Reference:** [`lib/types.ts`](../lib/types.ts) (`ExtractRequest`, `ExtractionResult`, `RawBriefItem`, `BriefItem`)  
-**Sample Presets in UI (`InputPanel`):** `Vague 1-liner` · `5-page site` · `Messy WhatsApp` · `Clear spec`
+**Sample Presets in UI (`InputPanel`):** `Vague 1-liner` · `5-page site` · `Messy WhatsApp` · `Clear spec` · `Sample .txt`  
+**Reply Tab Presets (`ReplyDiffPanel`):** `Try T10 reply` · `Try conflicting reply` · `Try scope addition`
 
 Use these exact inputs for live API/UI verification against `https://briefready-sandy-eta.vercel.app` and for unit/integration testing `verify()` and `POST /api/extract`.
 
@@ -172,7 +173,7 @@ Hey, answering your questions:
 3. I will send all copy and photos by 5 July 2026.
 ```
 
-- **Expected after Round 3 ships on the deployed URL:** Paste this reply after the original request is analyzed. Pages, Deadline, and Content owner become Confirmed only with verbatim quotes from this reply. Diff counts must match the engine. Do not mark Pass until the live URL is checked.
+- **Expected (Round 3 shipped on `main`):** Paste this reply after the original request is analyzed. Pages, Deadline, and Content owner become Confirmed only with verbatim quotes from this reply. Diff counts must match the engine. Always verify changes on the live deployed URL before marking Pass.
 
 ## T11 — Conflict Reply
 
@@ -189,6 +190,14 @@ Upload a `.txt` export using the T3a timestamps. Expected: textarea fills with c
 ## T14 — Markdown / print sign-off
 
 Download Markdown and print. Expected: quotes, Edited by user, checklist, and out-of-scope section are present. PDF is browser print / Save as PDF.
+
+## T15 — Mid-Project Scope Addition (`Try scope addition`)
+
+```text
+Hey, quick update before we launch — can we also add online ordering and a weekly blog section?
+```
+
+- **Expected (Job status = `Confirmed`):** Adds new confirmed deliverables/features backed strictly by reply quotes while preserving existing `Edited by user` fields without creating false conflicts or duplicates.
 
 ---
 

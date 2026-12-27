@@ -81,3 +81,9 @@ Captured from automated route tests (`npm test`):
 ```
 
 Note: Live Groq → Gemini (real API keys) verification has not been run yet because `.env.local` is not configured in this workspace; add `GROQ_API_KEY` and `GEMINI_API_KEY` to `.env.local` (and Vercel env vars for DEP1) to capture real-provider T8 logs.
+
+## Round 3 Pipeline Additions (Prompt `1.2.2`)
+
+- **Prompt Upgrade (`1.2.2`):** Updated `PROMPT_VERSION` in `lib/prompts.ts` so conversational hedges remain in `vagueTerms` instead of spawning extra `Style / Clarity` cards, and reply messages run through the same `/api/extract` endpoint before deterministic `diffBrief()` verification against the reply text.
+- **Verified Out-of-Scope Extraction (`lib/outOfScopeExtract.ts`):** Attaches optional `outOfScope` items on `ExtractResponse` verified deterministically via `verifyOutOfScopeItems()` in `lib/verification.ts`.
+- **WhatsApp `.txt` Ingestion (`lib/whatsapp.ts`):** Strips WhatsApp timestamps and sender names, rejects empty or binary files (`isLikelyBinaryBytes`), gracefully accepts untimestamped `.txt` files, and windows exports longer than `12,000` characters (`MAX_UPLOAD_TAIL_BYTES`).

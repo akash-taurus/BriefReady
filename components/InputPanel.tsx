@@ -179,7 +179,10 @@ export function InputPanel({
   return (
     <div className="composer-stage">
       <div className="hero-copy">
-        <p className="eyebrow-mono">EVIDENCE-GROUNDED SCOPING AUDITOR</p>
+        <p className="eyebrow-mono eyebrow-pill">
+          <span className="eyebrow-dot" aria-hidden="true" />
+          <span>EVIDENCE-GROUNDED SCOPING AUDITOR</span>
+        </p>
         <h1 className="hero-title">
           Turn messy client messages into verified briefs
         </h1>
