@@ -48,3 +48,13 @@ export const EXTRA_SAMPLES: SampleRequest[] = [
     text: "We need a 5-page marketing website (Home, About, Services, Case Studies, Contact) with a contact form and newsletter signup form. All 5 pages must be mobile-responsive and deployed to Vercel. Our marketing lead Priya Sharma will provide all final text copy and brand images by 10 June 2026. Target launch deadline is 30 June 2026. Definition of done: all 5 pages live on our custom domain with working form submissions tested.",
   },
 ];
+
+export const SAMPLE_WHATSAPP_TXT_EXPORT = [
+  "[10:02 am, 26/12/2026] Priya (Client): Hey! Finally locking scope for the Artisan Roasters cafe site.",
+  "[10:04 am, 26/12/2026] Priya (Client): We need 4 pages: Home, Menu, About, and Contact with Google Maps embed.",
+  "[10:06 am, 26/12/2026] Priya (Client): Let's keep online ordering out of v1 for now.",
+  "[10:09 am, 26/12/2026] Priya (Client): Launch deadline is 20 July 2026. I will send logo and photos next week.",
+].join("\n");
+
+export const SAMPLE_SCOPE_ADDITION_REPLY =
+  "Hey, quick update before we launch — can we also add online ordering and a weekly blog section?";

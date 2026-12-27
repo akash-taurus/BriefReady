@@ -4,14 +4,16 @@ import {
   UI_COPY,
   formatBriefForCopy,
   formatQuestionsForCopy,
+  inferQuestionReason,
   type ChecklistItem,
 } from "@/lib/copy";
-import type { BriefItem, Status } from "@/lib/types";
+import type { BriefItem } from "@/lib/types";
 import { StatusBadge } from "./StatusBadge";
 
 interface QuestionsPanelProps {
   originalText: string;
   items: BriefItem[];
+  vagueTerms?: string[];
   checklist: ChecklistItem[];
   questions: string[];
 }
@@ -27,33 +29,10 @@ function formatQuestionDisplay(question: string): string {
     .trim();
 }
 
-function inferQuestionReason(
-  question: string,
-  items: BriefItem[]
-): Extract<Status, "unclear" | "missing" | "unverified"> {
-  const qLower = question.toLowerCase();
-  const unclearItems = items.filter((i) => i.status === "unclear");
-  for (const item of unclearItems) {
-    if (
-      item.sourceQuote &&
-      qLower.includes(item.sourceQuote.toLowerCase())
-    ) {
-      return "unclear";
-    }
-    const fieldRoot = item.field.toLowerCase().split(/[:/]/)[0]?.trim();
-    if (fieldRoot && fieldRoot.length >= 4 && qLower.includes(fieldRoot)) {
-      return "unclear";
-    }
-  }
-  if (/you wrote|you mentioned|what does .* mean/i.test(question)) {
-    return "unclear";
-  }
-  return "missing";
-}
-
 export function QuestionsPanel({
   originalText,
   items,
+  vagueTerms = [],
   checklist,
   questions,
 }: QuestionsPanelProps) {
@@ -113,7 +92,11 @@ export function QuestionsPanel({
               </p>
               <ol className="questions-preview-list">
                 {questions.map((question, idx) => {
-                  const reasonStatus = inferQuestionReason(question, items);
+                  const reasonStatus = inferQuestionReason(
+                    question,
+                    items,
+                    vagueTerms
+                  );
                   const displayQuestion = formatQuestionDisplay(question);
                   return (
                     <li

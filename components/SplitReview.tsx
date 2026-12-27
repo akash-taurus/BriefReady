@@ -3,12 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UI_COPY, type ChecklistItem } from "@/lib/copy";
 import { buildHighlightSegments } from "@/lib/highlight";
-import type { BriefItem } from "@/lib/types";
+import type {
+  BriefItem,
+  ConflictChoice,
+  OutOfScopeItem,
+  ReplyDiff,
+} from "@/lib/types";
 import { AuditList } from "./AuditList";
 import { BriefEditor } from "./BriefEditor";
+import { OutOfScopeList } from "./OutOfScopeList";
 import { QuestionsPanel } from "./QuestionsPanel";
+import { ReplyDiffPanel } from "./ReplyDiffPanel";
 
-export type ReviewTab = "audit" | "deliverables" | "questions";
+export type ReviewTab = "audit" | "deliverables" | "questions" | "reply";
 
 interface SplitReviewProps {
   originalText: string;
@@ -16,6 +23,7 @@ interface SplitReviewProps {
   items: BriefItem[];
   vagueTerms: string[];
   checklist: ChecklistItem[];
+  outOfScope?: OutOfScopeItem[];
   questions: string[];
   rightTab: ReviewTab;
   onRightTabChange: (tab: ReviewTab) => void;
@@ -26,6 +34,15 @@ interface SplitReviewProps {
   onUpdateChecklistLabel: (id: string, nextLabel: string) => void;
   onAddChecklist: (label: string) => void;
   onRemoveChecklist: (id: string) => void;
+  replyText: string;
+  onReplyTextChange: (next: string) => void;
+  onAnalyzeReply: () => void;
+  replyError: string | null;
+  replyNotice?: string | null;
+  analyzingReply: boolean;
+  confirmedJob: boolean;
+  replyDiff: ReplyDiff | null;
+  onConflictChoice: (itemId: string, choice: ConflictChoice) => void;
 }
 
 function isMobileViewport(): boolean {
@@ -46,6 +63,7 @@ export function SplitReview({
   items,
   vagueTerms,
   checklist,
+  outOfScope = [],
   questions,
   rightTab,
   onRightTabChange,
@@ -56,6 +74,15 @@ export function SplitReview({
   onUpdateChecklistLabel,
   onAddChecklist,
   onRemoveChecklist,
+  replyText,
+  onReplyTextChange,
+  onAnalyzeReply,
+  replyError,
+  replyNotice,
+  analyzingReply,
+  confirmedJob,
+  replyDiff,
+  onConflictChoice,
 }: SplitReviewProps) {
   const [mobileTab, setMobileTab] = useState<"source" | "audit">("audit");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -81,7 +108,15 @@ export function SplitReview({
   }, []);
 
   const sourceText = useMemo(
-    () => [originalText, ...replyTexts].filter(Boolean).join("\n\n"),
+    () =>
+      [
+        originalText,
+        ...replyTexts
+          .filter(Boolean)
+          .map((r, i) => `--- Client reply ${i + 1} ---\n${r}`),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     [originalText, replyTexts]
   );
 
@@ -191,7 +226,9 @@ export function SplitReview({
       ? "VERIFIED AUDIT"
       : rightTab === "deliverables"
       ? "DELIVERABLES & BRIEF"
-      : "CLIENT QUESTIONS";
+      : rightTab === "questions"
+      ? "CLIENT QUESTIONS"
+      : "CLIENT REPLY";
 
   return (
     <div className="workspace" data-mobile-tab={mobileTab}>
@@ -354,7 +391,8 @@ export function SplitReview({
                 aria-selected={rightTab === "deliverables"}
                 onClick={() => onRightTabChange("deliverables")}
               >
-                Deliverables · {checklist.length}
+                <span className="tab-desktop">Deliverables</span>
+                <span className="tab-mobile">Brief</span> · {checklist.length}
               </button>
               <button
                 type="button"
@@ -364,23 +402,37 @@ export function SplitReview({
               >
                 Questions · {questions.length}
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === "reply"}
+                onClick={() => onRightTabChange("reply")}
+              >
+                Reply
+                {replyDiff && replyDiff.conflicts > 0
+                  ? ` · ${replyDiff.conflicts}`
+                  : ""}
+              </button>
             </div>
           </div>
 
           <div className="right-tab-body" key={rightTab}>
             {rightTab === "audit" && (
-              <AuditList
-                items={items}
-                activeId={activeId}
-                peekId={peekId}
-                pulseId={pulseId}
-                linkedPulseId={linkedPulseId}
-                quoteMatchCounts={quoteMatchCounts}
-                cardRefs={cardRefs}
-                onSelectItem={handleSelectItem}
-                onPeekItem={setPeekId}
-                onUpdateItemValue={onUpdateItemValue}
-              />
+              <>
+                <AuditList
+                  items={items}
+                  activeId={activeId}
+                  peekId={peekId}
+                  pulseId={pulseId}
+                  linkedPulseId={linkedPulseId}
+                  quoteMatchCounts={quoteMatchCounts}
+                  cardRefs={cardRefs}
+                  onSelectItem={handleSelectItem}
+                  onPeekItem={setPeekId}
+                  onUpdateItemValue={onUpdateItemValue}
+                />
+                <OutOfScopeList items={outOfScope} />
+              </>
             )}
 
             {rightTab === "deliverables" && (
@@ -400,8 +452,23 @@ export function SplitReview({
               <QuestionsPanel
                 originalText={originalText}
                 items={items}
+                vagueTerms={vagueTerms}
                 checklist={checklist}
                 questions={questions}
+              />
+            )}
+
+            {rightTab === "reply" && (
+              <ReplyDiffPanel
+                replyText={replyText}
+                onReplyTextChange={onReplyTextChange}
+                onAnalyzeReply={onAnalyzeReply}
+                replyError={replyError}
+                replyNotice={replyNotice}
+                analyzing={analyzingReply}
+                confirmedJob={confirmedJob}
+                diff={replyDiff}
+                onConflictChoice={onConflictChoice}
               />
             )}
           </div>

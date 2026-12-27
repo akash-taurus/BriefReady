@@ -8,7 +8,6 @@
 import { UI_COPY, type ChecklistItem } from "./copy";
 import {
   JOB_STATUS_LABELS,
-  UNRESOLVED_VALUE,
   type BriefItem,
   type JobStatus,
   type OutOfScopeItem,
@@ -76,11 +75,7 @@ export function formatSignOffMarkdown(params: {
 
   sections.push("", "## To be confirmed");
   if (unresolved.length === 0) sections.push("", "- None.");
-  else {
-    unresolved.forEach((item) =>
-      sections.push(`- ${item.field}: ${UNRESOLVED_VALUE}`),
-    );
-  }
+  else unresolved.forEach((item) => sections.push(lineForItem(item)));
 
   sections.push("", "## Deliverables checklist");
   if (checklist.length === 0) {

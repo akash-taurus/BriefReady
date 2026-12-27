@@ -17,12 +17,15 @@ interface InputPanelProps {
   onClear?: () => void;
   phase: "input" | "processing";
   processingStep: 1 | 2;
+  analyzing?: boolean;
   validationError: string | null;
   apiError: string | null;
   hasPreviousReview: boolean;
   onReturnToReview?: () => void;
   onUploadTxt?: (file: File) => void;
+  onSampleTxt?: () => void;
   txtNotice?: string | null;
+  txtError?: string | null;
 }
 
 const SAMPLE_PRESETS = [
@@ -40,14 +43,18 @@ export function InputPanel({
   onCancel,
   phase,
   processingStep,
+  analyzing = false,
   validationError,
   apiError,
   hasPreviousReview,
   onReturnToReview,
   onUploadTxt,
+  onSampleTxt,
   txtNotice,
+  txtError,
 }: InputPanelProps) {
   const isProcessing = phase === "processing";
+  const isBusy = isProcessing || analyzing;
   const isOverLimit = value.length > CLIENT_MAX_INPUT_CHARS;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -60,7 +67,7 @@ export function InputPanel({
   }, [value, isProcessing]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isProcessing) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !isBusy) {
       e.preventDefault();
       onAnalyze();
     }
@@ -184,7 +191,7 @@ export function InputPanel({
 
       <section
         className={`composer-card${
-          validationError || apiError || isOverLimit ? " has-error" : ""
+          validationError || apiError || txtError || isOverLimit ? " has-error" : ""
         }`}
         aria-labelledby="request-input-label"
       >
@@ -226,8 +233,14 @@ export function InputPanel({
             </div>
           )}
 
+          {txtError && (
+            <div className="inline-alert" role="alert">
+              <span>{txtError}</span>
+            </div>
+          )}
+
           {txtNotice && (
-            <div className="inline-alert" role="status">
+            <div className="inline-info" role="status">
               <span>{txtNotice}</span>
             </div>
           )}
@@ -275,11 +288,24 @@ export function InputPanel({
             )}
             {onUploadTxt && (
               <label className="btn-outline-sm txt-upload">
-                {UI_COPY.uploadTxt}
+                <svg
+                  className="btn-icon"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 10.5V2.5M5 5.5l3-3 3 3" />
+                  <path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" />
+                </svg>
+                <span>{UI_COPY.uploadTxt}</span>
                 <input
                   type="file"
                   accept=".txt,text/plain"
-                  hidden
+                  className="sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file) onUploadTxt(file);
@@ -291,9 +317,10 @@ export function InputPanel({
             <button
               type="button"
               className="btn-solid-primary"
+              disabled={isBusy}
               onClick={onAnalyze}
             >
-              <span>Analyze request</span>
+              <span>{isBusy ? "Analyzing…" : "Analyze request"}</span>
               <kbd className="kbd-hint" aria-hidden="true">
                 ⌘↵
               </kbd>
@@ -315,6 +342,16 @@ export function InputPanel({
             {sample.label}
           </button>
         ))}
+        {onSampleTxt && (
+          <button
+            type="button"
+            className="sample-chip"
+            title="Parse a realistic WhatsApp .txt export through the chat parser"
+            onClick={onSampleTxt}
+          >
+            Sample .txt
+          </button>
+        )}
       </div>
     </div>
   );

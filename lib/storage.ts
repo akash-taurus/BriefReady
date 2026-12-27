@@ -13,11 +13,14 @@ import {
   LEGACY_DRAFT_STORAGE_KEY,
   type BriefDraft,
   type BriefItem,
+  type DiffKind,
   type JobChecklistItem,
   type JobRecord,
   type JobStatus,
   type JobWorkspace,
   type OutOfScopeItem,
+  type ReplyDiff,
+  type ReplyDiffRow,
   type Status,
 } from "./types";
 
@@ -199,6 +202,58 @@ function isValidOutOfScopeItem(value: unknown): value is OutOfScopeItem {
   return true;
 }
 
+const VALID_DIFF_KINDS: ReadonlySet<DiffKind> = new Set([
+  "answered",
+  "clarified",
+  "conflict",
+  "still_open",
+  "restated",
+  "added",
+]);
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isValidReplyDiffRow(value: unknown): value is ReplyDiffRow {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.itemId === "string" &&
+    obj.itemId.length > 0 &&
+    typeof obj.field === "string" &&
+    typeof obj.kind === "string" &&
+    VALID_DIFF_KINDS.has(obj.kind as DiffKind) &&
+    typeof obj.beforeValue === "string" &&
+    typeof obj.afterValue === "string" &&
+    typeof obj.beforeStatus === "string" &&
+    VALID_STATUSES.has(obj.beforeStatus as Status) &&
+    typeof obj.afterStatus === "string" &&
+    VALID_STATUSES.has(obj.afterStatus as Status) &&
+    (obj.replyQuote === null || typeof obj.replyQuote === "string") &&
+    (obj.conflictNote === null || typeof obj.conflictNote === "string") &&
+    typeof obj.editedByUser === "boolean"
+  );
+}
+
+export function isValidReplyDiff(value: unknown): value is ReplyDiff {
+  if (!value || typeof value !== "object") return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.replyText === "string" &&
+    Array.isArray(obj.rows) &&
+    obj.rows.every(isValidReplyDiffRow) &&
+    isNonNegativeInt(obj.answered) &&
+    isNonNegativeInt(obj.clarified) &&
+    isNonNegativeInt(obj.conflicts) &&
+    isNonNegativeInt(obj.stillOpen) &&
+    Array.isArray(obj.items) &&
+    obj.items.every(isValidBriefItem) &&
+    Array.isArray(obj.outOfScope) &&
+    obj.outOfScope.every(isValidOutOfScopeItem)
+  );
+}
+
 export function isValidJobRecord(value: unknown): value is JobRecord {
   if (!value || typeof value !== "object") return false;
   const obj = value as Record<string, unknown>;
@@ -209,6 +264,16 @@ export function isValidJobRecord(value: unknown): value is JobRecord {
   }
   if (typeof obj.originalText !== "string") return false;
   if (!isStringArray(obj.replyTexts)) return false;
+  if (obj.replyDraft !== undefined && typeof obj.replyDraft !== "string") {
+    return false;
+  }
+  if (
+    obj.replyDiff !== undefined &&
+    obj.replyDiff !== null &&
+    !isValidReplyDiff(obj.replyDiff)
+  ) {
+    return false;
+  }
   if (!Array.isArray(obj.items) || !obj.items.every(isValidBriefItem)) return false;
   if (
     !Array.isArray(obj.checklist) ||
@@ -243,9 +308,14 @@ export function parseJobWorkspace(raw: string | null): JobWorkspace | null {
   if (obj.activeJobId !== null && typeof obj.activeJobId !== "string") return null;
   if (!Array.isArray(obj.jobs) || !obj.jobs.every(isValidJobRecord)) return null;
   if (typeof obj.savedAt !== "string") return null;
+  const activeJobId =
+    obj.activeJobId !== null &&
+    obj.jobs.some((job) => job.id === obj.activeJobId)
+      ? obj.activeJobId
+      : (obj.jobs[0]?.id ?? null);
   return {
     version: 1,
-    activeJobId: obj.activeJobId,
+    activeJobId,
     jobs: obj.jobs,
     savedAt: obj.savedAt,
   };

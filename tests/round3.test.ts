@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatDiffSummary } from "../lib/copy";
+import { buildPrioritisedQuestions, formatDiffSummary } from "../lib/copy";
 import { extractOutOfScopeCandidates } from "../lib/outOfScopeExtract";
 import { briefItemsToRaw } from "../lib/replyItems";
+import { SAMPLE_SCOPE_ADDITION_REPLY } from "../lib/samples";
 import { formatSignOffMarkdown } from "../lib/signoff";
 import {
   createEmptyJob,
@@ -10,8 +11,11 @@ import {
   parseJobWorkspace,
   removeJobFromWorkspace,
 } from "../lib/storage";
-import { verifyOutOfScopeItems } from "../lib/verification";
-import { parseWhatsAppExport } from "../lib/whatsapp";
+import {
+  diffBrief,
+  verifyOutOfScopeItems,
+} from "../lib/verification";
+import { isLikelyBinaryBytes, parseWhatsAppExport } from "../lib/whatsapp";
 
 const T3A = `Maybe an Instagram feed section too?? Let's keep online ordering out of v1 unless it's super easy.`;
 
@@ -34,6 +38,28 @@ describe("Round 3 WhatsApp .txt parser", () => {
     const parsed = parseWhatsAppExport("Need a website. ".repeat(900));
     assert.equal(parsed.truncated, true);
     assert.ok(parsed.text.length <= 12_000);
+  });
+
+  it("handles empty, binary, and plain untimestamped .txt files safely", () => {
+    const empty = parseWhatsAppExport("   \n  ");
+    assert.ok(empty.error);
+
+    const binaryText = parseWhatsAppExport("PNG\u0000\u0001\u0002binary");
+    assert.ok(binaryText.error);
+    assert.equal(
+      isLikelyBinaryBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])),
+      true
+    );
+    assert.equal(
+      isLikelyBinaryBytes(new TextEncoder().encode("Need a 5-page cafe website.")),
+      false
+    );
+
+    const plain = parseWhatsAppExport("Build a 5-page site.\nLaunch by 30 June.");
+    assert.equal(plain.error, null);
+    assert.equal(plain.truncated, false);
+    assert.match(plain.text, /Build a 5-page site/);
+    assert.match(plain.text, /Launch by 30 June/);
   });
 });
 
@@ -65,6 +91,122 @@ describe("Round 3 job workspace storage", () => {
   it("rejects a corrupt workspace payload", () => {
     assert.equal(parseJobWorkspace("{not json"), null);
     assert.equal(parseJobWorkspace(JSON.stringify({ version: 2, jobs: [] })), null);
+  });
+
+  it("persists and validates active replyDiff with conflict state and repairs orphaned activeJobId", () => {
+    const job = createEmptyJob("Cafe site");
+    job.originalText = "Build a website.";
+    job.replyTexts = ["Launch deadline is 20 July 2026."];
+    job.replyDraft = "Launch deadline is 20 July 2026.";
+    job.replyDiff = {
+      replyText: "Launch deadline is 20 July 2026.",
+      rows: [
+        {
+          itemId: "deadline-1",
+          field: "Deadline",
+          kind: "conflict",
+          beforeValue: "15 August 2026",
+          afterValue: "20 July 2026",
+          beforeStatus: "missing",
+          afterStatus: "confirmed",
+          replyQuote: "Launch deadline is 20 July 2026.",
+          conflictNote: "You set 15 August 2026 — client reply says 20 July 2026",
+          editedByUser: true,
+        },
+      ],
+      answered: 0,
+      clarified: 0,
+      conflicts: 1,
+      stillOpen: 0,
+      items: [
+        {
+          id: "deadline-1",
+          field: "Deadline",
+          value: "15 August 2026",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+          editedByUser: true,
+        },
+      ],
+      outOfScope: [],
+    };
+
+    const parsed = parseJobWorkspace(
+      JSON.stringify({
+        version: 1,
+        activeJobId: "missing-id",
+        jobs: [job],
+        savedAt: "2026-12-27T00:00:00.000Z",
+      })
+    );
+    assert.ok(parsed);
+    assert.equal(parsed.activeJobId, job.id);
+    assert.equal(parsed.jobs[0]?.replyDiff?.conflicts, 1);
+    assert.equal(parsed.jobs[0]?.replyDiff?.rows[0]?.kind, "conflict");
+
+    const corruptDiff = parseJobWorkspace(
+      JSON.stringify({
+        version: 1,
+        activeJobId: job.id,
+        jobs: [{ ...job, replyDiff: { ...job.replyDiff, conflicts: -1 } }],
+        savedAt: "2026-12-27T00:00:00.000Z",
+      })
+    );
+    assert.equal(corruptDiff, null);
+  });
+
+  it("handles repeated diffBrief calls with the same reply idempotently without duplicating items or outOfScope", () => {
+    const reply =
+      "We need 4 pages: Home, Menu, About, Contact. Add a blog section. Keep online ordering out of v1.";
+    const rawReply = [
+      {
+        id: "r-pages",
+        field: "Pages",
+        value: "4 pages: Home, Menu, About, Contact",
+        proposedStatus: "confirmed" as const,
+        sourceQuote: "4 pages: Home, Menu, About, Contact",
+        numbersOrDates: ["4"],
+      },
+      {
+        id: "r-blog",
+        field: "Feature: Blog",
+        value: "blog section",
+        proposedStatus: "confirmed" as const,
+        sourceQuote: "blog section",
+        numbersOrDates: [],
+      },
+    ];
+    const replyOutOfScope = [
+      {
+        id: "oos-1",
+        value: "Keep online ordering out of v1",
+        sourceQuote: "Keep online ordering out of v1",
+      },
+    ];
+    const first = diffBrief(
+      [
+        {
+          id: "pages-1",
+          field: "Pages",
+          value: "To be confirmed",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+        },
+      ],
+      rawReply,
+      reply,
+      { existingOutOfScope: [], replyOutOfScope }
+    );
+    const second = diffBrief(first.items, rawReply, reply, {
+      existingOutOfScope: first.outOfScope,
+      replyOutOfScope,
+    });
+    assert.equal(second.items.length, first.items.length);
+    assert.equal(second.outOfScope.length, first.outOfScope.length);
+    assert.equal(second.answered, 0);
+    assert.equal(second.conflicts, 0);
   });
 
   it("migrates a legacy draft into a job record", () => {
@@ -189,5 +331,127 @@ describe("Round 3 sign-off export", () => {
       },
     ]);
     assert.equal(raw[0]?.proposedStatus, "confirmed");
+  });
+
+  it("diffs SAMPLE_SCOPE_ADDITION_REPLY on a confirmed job without overwriting edited items", () => {
+    const existing = [
+      {
+        id: "deadline-1",
+        field: "Deadline",
+        value: "15 August 2026",
+        status: "confirmed" as const,
+        sourceQuote: "Launch deadline is 20 July 2026",
+        numbersOrDates: ["20 July 2026"],
+        editedByUser: true,
+      },
+    ];
+    const diff = diffBrief(
+      existing,
+      [
+        {
+          id: "add-ordering",
+          field: "Feature: Online ordering",
+          value: "online ordering",
+          proposedStatus: "confirmed",
+          sourceQuote: "online ordering",
+          numbersOrDates: [],
+        },
+        {
+          id: "add-blog",
+          field: "Feature: Weekly blog",
+          value: "weekly blog section",
+          proposedStatus: "confirmed",
+          sourceQuote: "weekly blog section",
+          numbersOrDates: [],
+        },
+      ],
+      SAMPLE_SCOPE_ADDITION_REPLY,
+      { jobStatus: "confirmed" }
+    );
+    assert.equal(diff.conflicts, 0);
+    assert.equal(diff.items.find((i) => i.id === "deadline-1")?.value, "15 August 2026");
+    assert.equal(diff.items.find((i) => i.id === "deadline-1")?.editedByUser, true);
+    const added = diff.rows.filter((r) => r.kind === "added");
+    assert.equal(added.length, 2);
+    assert.equal(diff.items.length, 3);
+  });
+
+  it("preserves manually edited missing item values and Edited by user tag in formatSignOffMarkdown", () => {
+    const markdown = formatSignOffMarkdown({
+      title: "Bakery Site",
+      status: "draft",
+      originalText: "Build a bakery site.",
+      replyTexts: [],
+      items: [
+        {
+          id: "budget-1",
+          field: "Budget",
+          value: "₹35,000 fixed",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+          editedByUser: true,
+        },
+      ],
+      checklist: [],
+      outOfScope: [],
+    });
+    assert.match(markdown, /- Budget: ₹35,000 fixed \[Edited by user\]/);
+    assert.equal(markdown.includes("- Budget: To be confirmed"), false);
+  });
+
+  it("builds prioritised questions strictly from remaining open items after T10 reply diff", () => {
+    const reply =
+      "We need 4 pages: Home, Menu, About, Contact. Launch deadline is 20 July 2026.";
+    const diff = diffBrief(
+      [
+        {
+          id: "p1",
+          field: "Pages",
+          value: "To be confirmed",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+        },
+        {
+          id: "d1",
+          field: "Deadline",
+          value: "To be confirmed",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+        },
+        {
+          id: "b1",
+          field: "Budget",
+          value: "To be confirmed",
+          status: "missing",
+          sourceQuote: null,
+          numbersOrDates: [],
+        },
+      ],
+      [
+        {
+          id: "rp",
+          field: "Pages",
+          value: "4 pages: Home, Menu, About, Contact",
+          proposedStatus: "confirmed",
+          sourceQuote: "We need 4 pages: Home, Menu, About, Contact.",
+          numbersOrDates: ["4"],
+        },
+        {
+          id: "rd",
+          field: "Deadline",
+          value: "20 July 2026",
+          proposedStatus: "confirmed",
+          sourceQuote: "Launch deadline is 20 July 2026.",
+          numbersOrDates: ["20 July 2026"],
+        },
+      ],
+      reply
+    );
+    const questions = buildPrioritisedQuestions(diff.items, []);
+    assert.equal(questions.length, 1);
+    assert.match(questions[0] ?? "", /budget/i);
   });
 });
