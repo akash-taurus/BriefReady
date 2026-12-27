@@ -161,6 +161,8 @@ export interface JobRecord {
   status: JobStatus;
   originalText: string;
   replyTexts: string[];
+  replyDraft?: string;
+  replyDiff?: ReplyDiff | null;
   items: BriefItem[];
   checklist: JobChecklistItem[];
   outOfScope: OutOfScopeItem[];

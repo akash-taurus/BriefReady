@@ -5,7 +5,8 @@
  * Output strings are strictly plain text: numbered, no markdown tables, no bold.
  */
 
-import { UNRESOLVED_VALUE, type BriefItem } from "./types";
+import { normalize } from "./normalize";
+import { UNRESOLVED_VALUE, type BriefItem, type Status } from "./types";
 
 /** Locked UI strings from design-system/04-copy-templates.md */
 export const UI_COPY = {
@@ -23,8 +24,12 @@ export const UI_COPY = {
   missingPulse: "To be confirmed",
   replyTooShort:
     "Paste a little more of the client reply (at least a sentence) — then re-analyze.",
+  replyAlreadyAnalyzed:
+    "This reply has already been analyzed — no changes found.",
   txtFail:
     "That .txt file could not be read. Paste the chat instead, or try another export.",
+  txtBinary:
+    "That file appears to be binary or non-text. Please upload a plain .txt file or paste the text.",
   txtTruncated:
     "This export was longer than 12,000 characters, so the latest messages were kept.",
   exportFail: "The sign-off file could not be downloaded. Try print instead.",
@@ -211,6 +216,135 @@ export function buildPrioritisedQuestions(
     }
   }
   return questions;
+}
+
+function questionTopic(text: string): string | null {
+  const normalized = normalize(text);
+  if (/\b(content|copy|assets?|photos?|images?|logo)\b/.test(normalized)) {
+    return "content";
+  }
+  if (/\b(mobile|responsive)\b/.test(normalized)) {
+    return "mobile";
+  }
+  if (/\b(deadline|timeline|launch|date|deliver\w*)\b/.test(normalized)) {
+    return "deadline";
+  }
+  if (/\b(budget|price|cost|pricing)\b/.test(normalized)) {
+    return "budget";
+  }
+  if (/\b(hosting|domain)\b/.test(normalized)) {
+    return "hosting";
+  }
+  if (/\b(pages?|screens?)\b/.test(normalized)) {
+    return "pages";
+  }
+  if (/\b(design|style|look|feel|aesthetic|visual|brand(?:ing)?|colors?|guidelines?)\b/.test(normalized)) {
+    return "design";
+  }
+  if (/\b(purpose|goals?|objectives?|achieve|audience)\b/.test(normalized)) {
+    return "purpose";
+  }
+  if (/\b(features?|integrations?|section|feed)\b/.test(normalized)) {
+    return "features";
+  }
+  return null;
+}
+
+const QUESTION_TOKEN_STOPWORDS = new Set([
+  "that", "this", "with", "from", "your", "have", "need", "want", "will",
+  "what", "when", "where", "which", "about", "just", "something", "nothing",
+  "heavy", "loads", "site", "website", "page", "pages", "project", "client",
+  "aiming", "going", "live", "before", "next", "send", "some", "more",
+]);
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function containsWholeTerm(normalizedQuestion: string, term: string): boolean {
+  const normTerm = normalize(term);
+  if (normTerm.length < 3) return false;
+  const parts = normTerm.split(/\s+/).filter(Boolean).map(escapeRegex);
+  if (parts.length === 0) return false;
+  return new RegExp(`\\b${parts.join("\\s+")}\\b`, "i").test(normalizedQuestion);
+}
+
+/**
+ * Classifies whether a prioritised question stems from an `unclear` item /
+ * vague wording or an unstated (`missing` / `unverified`) field.
+ */
+export function inferQuestionReason(
+  question: string,
+  items: readonly BriefItem[],
+  vagueTerms: readonly string[] = []
+): Extract<Status, "unclear" | "missing" | "unverified"> {
+  const normQuestion = normalize(question);
+  const unclearItems = items.filter((item) => item.status === "unclear");
+  const missingItems = items.filter(
+    (item) => item.status === "missing" || item.status === "unverified"
+  );
+
+  // 1. Direct match against unclear quote, value, or field root.
+  for (const item of unclearItems) {
+    if (item.sourceQuote && containsWholeTerm(normQuestion, item.sourceQuote)) {
+      return "unclear";
+    }
+    if (
+      item.value &&
+      item.value !== UNRESOLVED_VALUE &&
+      containsWholeTerm(normQuestion, item.value)
+    ) {
+      return "unclear";
+    }
+    const fieldRoot = normalize(item.field.split(/[:/]/)[0] ?? "");
+    if (fieldRoot.length >= 4 && normQuestion.includes(fieldRoot)) {
+      return "unclear";
+    }
+  }
+
+  // 2. Explicit vague term mentioned in the question (e.g. modern, simple, clean, premium).
+  for (const term of vagueTerms) {
+    if (containsWholeTerm(normQuestion, term)) {
+      return "unclear";
+    }
+  }
+
+  // 3. Shared tokens from unclear quotes/values (e.g. "instagram", "october", "modern", "clean").
+  for (const item of unclearItems) {
+    const rawTokens = `${item.value} ${item.sourceQuote ?? ""}`
+      .split(/[^a-z0-9]+/i)
+      .map((token) => normalize(token))
+      .filter((token) => token.length >= 4 && !QUESTION_TOKEN_STOPWORDS.has(token));
+    if (rawTokens.some((token) => containsWholeTerm(normQuestion, token))) {
+      return "unclear";
+    }
+  }
+
+  // 4. Topic-level match: if the question asks about a topic that is Unclear
+  //    (and not separately Missing), classify as Unclear.
+  const qTopic = questionTopic(question);
+  if (qTopic) {
+    const hasUnclearTopic = unclearItems.some(
+      (item) => questionTopic(item.field) === qTopic
+    );
+    const hasMissingTopic = missingItems.some(
+      (item) => questionTopic(item.field) === qTopic
+    );
+    if (hasUnclearTopic && !hasMissingTopic) {
+      return "unclear";
+    }
+    if (hasMissingTopic && !hasUnclearTopic) {
+      return "missing";
+    }
+    if (hasUnclearTopic) {
+      return "unclear";
+    }
+  }
+
+  if (/\b(you wrote|you mentioned|you said|what does .* mean|mean by|clarify|beyond the terms)\b/i.test(normQuestion)) {
+    return "unclear";
+  }
+  return "missing";
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   buildPrioritisedQuestions,
   formatBriefForCopy,
   formatQuestionsForCopy,
+  inferQuestionReason,
 } from "../lib/copy";
 import {
   buildHighlightSegments,
@@ -249,6 +250,78 @@ describe("lib/copy — SH1d locked templates & microcopy", () => {
     assert.deepEqual(
       buildPrioritisedQuestions(items, ["What is your deadline?"]),
       []
+    );
+  });
+
+  it("tags unclear-sourced and vague-term questions as Unclear while unstated fields stay Missing", () => {
+    const items: BriefItem[] = [
+      {
+        id: "u-design",
+        field: "Design style",
+        value: "modern, simple, clean, premium, loads fast",
+        status: "unclear",
+        sourceQuote:
+          "Nothing too heavy\u2014just something simple, clean, and premium that loads fast",
+        numbersOrDates: [],
+      },
+      {
+        id: "u-deadline",
+        field: "Deadline",
+        value: "October",
+        status: "unclear",
+        sourceQuote: "October",
+        numbersOrDates: [],
+      },
+      {
+        id: "m-hosting",
+        field: "Hosting / domain",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      },
+      {
+        id: "m-budget",
+        field: "Budget",
+        value: UNRESOLVED_VALUE,
+        status: "missing",
+        sourceQuote: null,
+        numbersOrDates: [],
+      },
+    ];
+    const vagueTerms = ["modern", "simple", "clean", "premium", "fast"];
+
+    assert.equal(
+      inferQuestionReason(
+        "Are there any specific design guidelines or brand colors you want applied beyond the terms modern, simple, clean, and premium?",
+        items,
+        vagueTerms
+      ),
+      "unclear"
+    );
+    assert.equal(
+      inferQuestionReason(
+        "What is the exact target launch date in October?",
+        items,
+        vagueTerms
+      ),
+      "unclear"
+    );
+    assert.equal(
+      inferQuestionReason(
+        "Do you have a preferred hosting provider or domain name already secured?",
+        items,
+        vagueTerms
+      ),
+      "missing"
+    );
+    assert.equal(
+      inferQuestionReason(
+        "What is your budget range for this website project?",
+        items,
+        vagueTerms
+      ),
+      "missing"
     );
   });
 });

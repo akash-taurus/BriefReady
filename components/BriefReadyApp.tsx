@@ -9,7 +9,9 @@ import {
   formatQuestionsForCopy,
   type ChecklistItem,
 } from "@/lib/copy";
+import { normalize } from "@/lib/normalize";
 import { briefItemsToRaw } from "@/lib/replyItems";
+import { SAMPLE_WHATSAPP_TXT_EXPORT } from "@/lib/samples";
 import { downloadTextFile, formatSignOffMarkdown } from "@/lib/signoff";
 import {
   createEmptyJob,
@@ -29,15 +31,18 @@ import type {
   ReplyDiff,
 } from "@/lib/types";
 import { applyConflictChoice, diffBrief } from "@/lib/verification";
-import { parseWhatsAppExport } from "@/lib/whatsapp";
+import {
+  MAX_UPLOAD_TAIL_BYTES,
+  isLikelyBinaryBytes,
+  parseWhatsAppExport,
+} from "@/lib/whatsapp";
 import {
   CLIENT_MAX_INPUT_CHARS,
   CLIENT_MIN_INPUT_CHARS,
   InputPanel,
 } from "./InputPanel";
+import { BrandLockup } from "./BrandLockup";
 import { JobBar } from "./JobBar";
-import { OutOfScopeList } from "./OutOfScopeList";
-import { ReplyDiffPanel } from "./ReplyDiffPanel";
 import { SignOffPrint } from "./SignOffPrint";
 import { SplitReview, type ReviewTab } from "./SplitReview";
 import { EditedTag, StatusBadge } from "./StatusBadge";
@@ -52,11 +57,6 @@ const WORKFLOW_STEPS = [
   { num: 4, label: "Edit" },
   { num: 5, label: "Copy" },
 ] as const;
-
-const T10_REPLY = `Hey, answering your questions:
-1. We need 4 pages: Home, Menu, About, Contact.
-2. Launch deadline is 20 July 2026.
-3. I will send all copy and photos by 5 July 2026.`;
 
 function isValidOutOfScopeItem(value: unknown): value is OutOfScopeItem {
   if (!value || typeof value !== "object") return false;
@@ -113,6 +113,49 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function areBriefItemsEquivalent(
+  left: readonly BriefItem[],
+  right: readonly BriefItem[]
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i];
+    const b = right[i];
+    if (
+      a.id !== b.id ||
+      a.field !== b.field ||
+      a.value !== b.value ||
+      a.status !== b.status ||
+      a.sourceQuote !== b.sourceQuote ||
+      Boolean(a.editedByUser) !== Boolean(b.editedByUser)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areOutOfScopeEquivalent(
+  left: readonly OutOfScopeItem[],
+  right: readonly OutOfScopeItem[]
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i];
+    const b = right[i];
+    if (
+      a.id !== b.id ||
+      a.value !== b.value ||
+      a.status !== b.status ||
+      a.sourceQuote !== b.sourceQuote ||
+      Boolean(a.editedByUser) !== Boolean(b.editedByUser)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function snapshotJob(params: {
   job: JobRecord;
   originalText: string;
@@ -123,6 +166,8 @@ function snapshotJob(params: {
   vagueTerms: string[];
   missingFields: string[];
   replyTexts: string[];
+  replyDraft: string;
+  replyDiff: ReplyDiff | null;
 }): JobRecord {
   return {
     ...params.job,
@@ -134,6 +179,8 @@ function snapshotJob(params: {
     vagueTerms: params.vagueTerms,
     missingFields: params.missingFields,
     replyTexts: params.replyTexts,
+    replyDraft: params.replyDraft,
+    replyDiff: params.replyDiff,
     savedAt: new Date().toISOString(),
   };
 }
@@ -159,24 +206,43 @@ export function BriefReadyApp() {
   const [replyTexts, setReplyTexts] = useState<string[]>([]);
   const [replyDraft, setReplyDraft] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [replyDiff, setReplyDiff] = useState<ReplyDiff | null>(null);
   const [analyzingReply, setAnalyzingReply] = useState(false);
+  const [analyzingRequest, setAnalyzingRequest] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [txtNotice, setTxtNotice] = useState<string | null>(null);
+  const [txtError, setTxtError] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<"questions" | "brief" | null>(
     null
   );
   const [savedFlash, setSavedFlash] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileDrawerOpen]);
 
   const verifyTimerRef = useRef<number | null>(null);
   const extractTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const savedFlashTimerRef = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+  const replyAbortRef = useRef<AbortController | null>(null);
+  const analyzeInFlightRef = useRef(false);
+  const replyInFlightRef = useRef(false);
 
   const activeJob =
     workspace.jobs.find((job) => job.id === workspace.activeJobId) ?? null;
@@ -190,9 +256,11 @@ export function BriefReadyApp() {
       setApiQuestions([]);
       setChecklist([]);
       setOutOfScope([]);
-      setReplyTexts([]);
+    setReplyTexts([]);
       setReplyDraft("");
       setReplyDiff(null);
+      setReplyError(null);
+      setReplyNotice(null);
       setSavedAt(null);
       setPhase("input");
       return;
@@ -205,8 +273,10 @@ export function BriefReadyApp() {
     setChecklist(job.checklist);
     setOutOfScope(job.outOfScope);
     setReplyTexts(job.replyTexts);
-    setReplyDraft("");
-    setReplyDiff(null);
+    setReplyDraft(job.replyDraft ?? "");
+    setReplyDiff(job.replyDiff ?? null);
+    setReplyError(null);
+    setReplyNotice(null);
     setSavedAt(job.savedAt);
     setPhase(job.items.length > 0 && job.originalText.trim().length > 0 ? "review" : "input");
   };
@@ -232,7 +302,8 @@ export function BriefReadyApp() {
       if (savedFlashTimerRef.current !== null) {
         window.clearTimeout(savedFlashTimerRef.current);
       }
-      abortRef.current?.abort();
+      analyzeAbortRef.current?.abort();
+      replyAbortRef.current?.abort();
     };
   }, []);
 
@@ -248,6 +319,8 @@ export function BriefReadyApp() {
       vagueTerms,
       missingFields,
       replyTexts,
+      replyDraft,
+      replyDiff,
     });
     const nextWorkspace: JobWorkspace = {
       version: 1,
@@ -277,6 +350,8 @@ export function BriefReadyApp() {
     checklist,
     outOfScope,
     replyTexts,
+    replyDraft,
+    replyDiff,
     workspace.activeJobId,
     activeJob?.title,
     activeJob?.status,
@@ -308,10 +383,17 @@ export function BriefReadyApp() {
     return job;
   };
 
-  const extractText = async (text: string): Promise<ExtractResponse | null> => {
-    abortRef.current?.abort();
+  const extractText = async (
+    text: string,
+    abortSlot: React.MutableRefObject<AbortController | null>
+  ): Promise<{
+    data: ExtractResponse | null;
+    error: string | null;
+    isValidation: boolean;
+  }> => {
+    abortSlot.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
+    abortSlot.current = controller;
     const response = await fetch("/api/extract", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -320,29 +402,29 @@ export function BriefReadyApp() {
     });
     if (!response.ok) {
       if (response.status === 400) {
-        setValidationError(UI_COPY.tooShort);
-        return null;
+        return { data: null, error: UI_COPY.tooShort, isValidation: true };
       }
       if (response.status === 413) {
-        setValidationError(UI_COPY.tooLong);
-        return null;
+        return { data: null, error: UI_COPY.tooLong, isValidation: true };
       }
-      setApiError(UI_COPY.retryBanner);
-      return null;
+      return { data: null, error: UI_COPY.retryBanner, isValidation: false };
     }
     const data: unknown = await response.json();
-    if (controller.signal.aborted) return null;
-    if (!isValidExtractResponse(data)) {
-      setApiError(UI_COPY.retryBanner);
-      return null;
+    if (controller.signal.aborted) {
+      return { data: null, error: null, isValidation: false };
     }
-    return data;
+    if (!isValidExtractResponse(data)) {
+      return { data: null, error: UI_COPY.retryBanner, isValidation: false };
+    }
+    return { data, error: null, isValidation: false };
   };
 
   const handleAnalyze = async () => {
+    if (analyzeInFlightRef.current || phase === "processing") return;
     setValidationError(null);
     setApiError(null);
     setTxtNotice(null);
+    setTxtError(null);
 
     const trimmedLength = originalText.trim().length;
     if (trimmedLength < CLIENT_MIN_INPUT_CHARS) {
@@ -355,14 +437,23 @@ export function BriefReadyApp() {
       return;
     }
 
+    analyzeInFlightRef.current = true;
+    setAnalyzingRequest(true);
     ensureActiveJob();
     setPhase("processing");
     setProcessingStep(1);
     const extractStartedAt = Date.now();
 
     try {
-      const data = await extractText(originalText);
+      const { data, error, isValidation } = await extractText(
+        originalText,
+        analyzeAbortRef
+      );
       if (!data) {
+        if (error) {
+          if (isValidation) setValidationError(error);
+          else setApiError(error);
+        }
         setPhase("input");
         return;
       }
@@ -379,6 +470,7 @@ export function BriefReadyApp() {
           extractTimerRef.current = window.setTimeout(resolve, remainingExtractMs);
         });
       }
+      if (analyzeAbortRef.current?.signal.aborted) return;
 
       setProcessingStep(2);
       await new Promise<void>((resolve) => {
@@ -388,6 +480,7 @@ export function BriefReadyApp() {
         }
         verifyTimerRef.current = window.setTimeout(resolve, 850);
       });
+      if (analyzeAbortRef.current?.signal.aborted) return;
 
       setItems(data.items);
       setVagueTerms(data.vagueTerms);
@@ -397,16 +490,23 @@ export function BriefReadyApp() {
       setOutOfScope(data.outOfScope ?? []);
       setReplyTexts([]);
       setReplyDiff(null);
+      setReplyNotice(null);
       setRightTab("audit");
       setPhase("review");
     } catch {
+      if (analyzeAbortRef.current?.signal.aborted) return;
       setApiError(UI_COPY.retryBanner);
       setPhase("input");
+    } finally {
+      analyzeInFlightRef.current = false;
+      setAnalyzingRequest(false);
     }
   };
 
   const handleAnalyzeReply = async () => {
+    if (replyInFlightRef.current) return;
     setReplyError(null);
+    setReplyNotice(null);
     const trimmed = replyDraft.trim();
     if (trimmed.length < CLIENT_MIN_INPUT_CHARS) {
       setReplyError(UI_COPY.replyTooShort);
@@ -417,11 +517,26 @@ export function BriefReadyApp() {
       return;
     }
 
+    const normDraft = normalize(replyDraft);
+    const alreadySubmitted = replyTexts.some(
+      (entry) => normalize(entry) === normDraft
+    );
+    const unchangedFromActiveDiff =
+      replyDiff !== null &&
+      normalize(replyDiff.replyText) === normDraft &&
+      areBriefItemsEquivalent(items, replyDiff.items) &&
+      areOutOfScopeEquivalent(outOfScope, replyDiff.outOfScope);
+    if (alreadySubmitted && unchangedFromActiveDiff) {
+      setReplyNotice(UI_COPY.replyAlreadyAnalyzed);
+      return;
+    }
+
+    replyInFlightRef.current = true;
     setAnalyzingReply(true);
     try {
-      const data = await extractText(replyDraft);
+      const { data, error } = await extractText(replyDraft, replyAbortRef);
       if (!data) {
-        setReplyError(UI_COPY.retryBanner);
+        if (error) setReplyError(error);
         return;
       }
       const diff = diffBrief(items, briefItemsToRaw(data.items), replyDraft, {
@@ -435,10 +550,28 @@ export function BriefReadyApp() {
         })),
         jobStatus: activeJob?.status,
       });
+
+      const noItemDelta =
+        alreadySubmitted &&
+        diff.answered === 0 &&
+        diff.clarified === 0 &&
+        diff.conflicts === 0 &&
+        areBriefItemsEquivalent(items, diff.items) &&
+        areOutOfScopeEquivalent(outOfScope, diff.outOfScope);
+
+      if (noItemDelta) {
+        setReplyNotice(UI_COPY.replyAlreadyAnalyzed);
+        return;
+      }
+
       setReplyDiff(diff);
       setItems(diff.items);
       setOutOfScope(diff.outOfScope);
-      setReplyTexts((prev) => [...prev, replyDraft]);
+      setReplyTexts((prev) =>
+        prev.some((entry) => normalize(entry) === normDraft)
+          ? prev
+          : [...prev, replyDraft]
+      );
       setChecklist((prev) => {
         const generated = buildDefaultChecklist(diff.items);
         const kept = prev.filter((entry) => entry.editedByUser);
@@ -448,10 +581,12 @@ export function BriefReadyApp() {
           ...generated.filter((entry) => !seen.has(entry.label.toLowerCase())),
         ];
       });
-      setApiQuestions(data.questions);
+      setApiQuestions([]);
     } catch {
+      if (replyAbortRef.current?.signal.aborted) return;
       setReplyError(UI_COPY.retryBanner);
     } finally {
+      replyInFlightRef.current = false;
       setAnalyzingReply(false);
     }
   };
@@ -462,10 +597,13 @@ export function BriefReadyApp() {
     setReplyDiff(next);
     setItems(next.items);
     setOutOfScope(next.outOfScope);
+    setApiQuestions([]);
   };
 
   const handleCancelProcessing = () => {
-    abortRef.current?.abort();
+    analyzeAbortRef.current?.abort();
+    analyzeInFlightRef.current = false;
+    setAnalyzingRequest(false);
     if (extractTimerRef.current !== null) {
       window.clearTimeout(extractTimerRef.current);
       extractTimerRef.current = null;
@@ -488,10 +626,13 @@ export function BriefReadyApp() {
     setReplyTexts([]);
     setReplyDraft("");
     setReplyDiff(null);
+    setReplyError(null);
+    setReplyNotice(null);
     setSavedAt(null);
     setValidationError(null);
     setApiError(null);
     setTxtNotice(null);
+    setTxtError(null);
     setCopiedTarget(null);
     setRightTab("audit");
     setPhase("input");
@@ -508,6 +649,7 @@ export function BriefReadyApp() {
     setWorkspace(next);
     saveWorkspace(next);
     applyJob(job);
+    setMobileDrawerOpen(false);
   };
 
   const handleSelectJob = (id: string) => {
@@ -515,20 +657,31 @@ export function BriefReadyApp() {
     if (!job) return;
     setWorkspace((prev) => ({ ...prev, activeJobId: id }));
     applyJob(job);
+    setMobileDrawerOpen(false);
   };
 
   const handleRenameJob = (id: string, title: string) => {
-    setWorkspace((prev) => ({
-      ...prev,
-      jobs: prev.jobs.map((job) => (job.id === id ? { ...job, title } : job)),
-    }));
+    setWorkspace((prev) => {
+      const next: JobWorkspace = {
+        ...prev,
+        jobs: prev.jobs.map((job) => (job.id === id ? { ...job, title } : job)),
+        savedAt: new Date().toISOString(),
+      };
+      saveWorkspace(next);
+      return next;
+    });
   };
 
   const handleStatusChange = (id: string, status: JobStatus) => {
-    setWorkspace((prev) => ({
-      ...prev,
-      jobs: prev.jobs.map((job) => (job.id === id ? { ...job, status } : job)),
-    }));
+    setWorkspace((prev) => {
+      const next: JobWorkspace = {
+        ...prev,
+        jobs: prev.jobs.map((job) => (job.id === id ? { ...job, status } : job)),
+        savedAt: new Date().toISOString(),
+      };
+      saveWorkspace(next);
+      return next;
+    });
   };
 
   const handleDeleteJob = (id: string) => {
@@ -544,19 +697,66 @@ export function BriefReadyApp() {
   };
 
   const handleUploadTxt = async (file: File) => {
+    setTxtNotice(null);
+    setTxtError(null);
+    setValidationError(null);
+    setApiError(null);
+
+    if (file.size === 0) {
+      setTxtError(
+        "That .txt file is empty. Paste the chat or choose another export."
+      );
+      return;
+    }
+
+    const lowerName = file.name.toLowerCase();
+    const nonTextMime =
+      file.type.length > 0 &&
+      !file.type.startsWith("text/") &&
+      file.type !== "application/octet-stream";
+    if (nonTextMime || (!file.type && !lowerName.endsWith(".txt"))) {
+      setTxtError(UI_COPY.txtBinary);
+      return;
+    }
+
     try {
-      const raw = await file.text();
+      const headBytes = new Uint8Array(
+        await file.slice(0, 4096).arrayBuffer()
+      );
+      if (isLikelyBinaryBytes(headBytes)) {
+        setTxtError(UI_COPY.txtBinary);
+        return;
+      }
+
+      const wasSliced = file.size > MAX_UPLOAD_TAIL_BYTES;
+      const sourceBlob = wasSliced
+        ? file.slice(file.size - MAX_UPLOAD_TAIL_BYTES)
+        : file;
+      const raw = await sourceBlob.text();
       const parsed = parseWhatsAppExport(raw);
       if (parsed.error) {
-        setTxtNotice(parsed.error);
+        setTxtError(parsed.error);
         return;
       }
       setOriginalText(parsed.text);
-      setTxtNotice(parsed.truncated ? UI_COPY.txtTruncated : null);
-      setValidationError(null);
+      setTxtNotice(parsed.truncated || wasSliced ? UI_COPY.txtTruncated : null);
     } catch {
-      setTxtNotice(UI_COPY.txtFail);
+      setTxtError(UI_COPY.txtFail);
     }
+  };
+
+  const handleSampleTxt = () => {
+    setTxtNotice(null);
+    setTxtError(null);
+    setValidationError(null);
+    setApiError(null);
+    const parsed = parseWhatsAppExport(SAMPLE_WHATSAPP_TXT_EXPORT);
+    if (parsed.error) {
+      setTxtError(parsed.error);
+      return;
+    }
+    setOriginalText(parsed.text);
+    setTxtNotice(parsed.truncated ? UI_COPY.txtTruncated : null);
   };
 
   const handleUpdateItemValue = (id: string, nextValue: string) => {
@@ -620,6 +820,14 @@ export function BriefReadyApp() {
     setOriginalText(next);
     if (validationError) setValidationError(null);
     if (apiError) setApiError(null);
+    if (txtNotice) setTxtNotice(null);
+    if (txtError) setTxtError(null);
+  };
+
+  const handleReplyDraftChange = (next: string) => {
+    setReplyDraft(next);
+    if (replyError) setReplyError(null);
+    if (replyNotice) setReplyNotice(null);
   };
 
   const handleCopy = async (target: "questions" | "brief") => {
@@ -660,94 +868,114 @@ export function BriefReadyApp() {
 
   return (
     <div className={`app-shell${phase === "review" ? " review-shell" : ""}`}>
-      <header className="top-nav">
-        <div className="top-nav-inner">
-          <div className="brand-lockup">
-            <svg
-              className="brand-icon"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+      <div
+        className={`job-rail-backdrop${mobileDrawerOpen ? " open" : ""}`}
+        onClick={() => setMobileDrawerOpen(false)}
+        aria-hidden="true"
+      />
+
+      <JobBar
+        jobs={workspace.jobs}
+        activeJobId={workspace.activeJobId}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileDrawerOpen}
+        onCloseMobile={() => setMobileDrawerOpen(false)}
+        onSelect={handleSelectJob}
+        onCreate={handleCreateJob}
+        onRename={handleRenameJob}
+        onStatusChange={handleStatusChange}
+        onDelete={handleDeleteJob}
+      />
+
+      <div className="main-column">
+        <header className="top-nav">
+          <div className="top-nav-inner">
+            <div
+              className={`nav-brand-slot${
+                sidebarCollapsed ? "" : " nav-brand-mobile-only"
+              }`}
             >
-              <path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8L14 2.5Z" />
-              <path d="M14 2.5V8h5.5" />
-              <path d="m9 14.5 2 2 4.25-4.5" />
-            </svg>
-            <span className="brand-name">BriefReady</span>
-            <span className="version-pill">BETA</span>
-          </div>
-
-          <nav className="stepper-pill" aria-label="Workflow steps">
-            {WORKFLOW_STEPS.map((step, idx) => {
-              const isCompleted = step.num < activeStepNumber;
-              const isActive = step.num === activeStepNumber;
-              return (
-                <div key={step.num} className="stepper-segment">
-                  {idx > 0 && (
-                    <span className="stepper-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  )}
-                  <span
-                    className={`stepper-item${isActive ? " active" : ""}${
-                      isCompleted ? " done" : ""
-                    }`}
-                    aria-current={isActive ? "step" : undefined}
-                  >
-                    {isCompleted ? (
-                      <svg
-                        className="step-check"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-                      </svg>
-                    ) : (
-                      <span className="step-num">{step.num}</span>
-                    )}
-                    <span>{step.label}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </nav>
-
-          <div className="nav-actions">
-            {phase === "review" && (
               <button
                 type="button"
-                className="nav-btn"
-                onClick={handleCreateJob}
+                className="nav-btn mobile-drawer-btn"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-expanded={mobileDrawerOpen}
+                aria-controls="mobile-job-drawer"
+                aria-label="Open saved jobs"
+                title="Saved jobs"
               >
-                + New
+                <svg
+                  className="nav-icon"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="2" y="2.5" width="12" height="11" rx="2" />
+                  <path d="M6 2.5v11" />
+                </svg>
               </button>
-            )}
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
+              <BrandLockup />
+            </div>
 
-      <div className="workspace-body">
-        <JobBar
-          jobs={workspace.jobs}
-          activeJobId={workspace.activeJobId}
-          onSelect={handleSelectJob}
-          onCreate={handleCreateJob}
-          onRename={handleRenameJob}
-          onStatusChange={handleStatusChange}
-          onDelete={handleDeleteJob}
-        />
+            <nav className="stepper-pill" aria-label="Workflow steps">
+              {WORKFLOW_STEPS.map((step, idx) => {
+                const isCompleted = step.num < activeStepNumber;
+                const isActive = step.num === activeStepNumber;
+                return (
+                  <div key={step.num} className="stepper-segment">
+                    {idx > 0 && (
+                      <span className="stepper-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                    <span
+                      className={`stepper-item${isActive ? " active" : ""}${
+                        isCompleted ? " done" : ""
+                      }`}
+                      aria-current={isActive ? "step" : undefined}
+                    >
+                      {isCompleted ? (
+                        <svg
+                          className="step-check"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                        </svg>
+                      ) : (
+                        <span className="step-num">{step.num}</span>
+                      )}
+                      <span>{step.label}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </nav>
+
+            <div className="nav-actions">
+              {phase === "review" && (
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={handleCreateJob}
+                >
+                  + New
+                </button>
+              )}
+              <ThemeToggle />
+            </div>
+          </div>
+        </header>
 
         <main
           id="main-content"
@@ -763,152 +991,147 @@ export function BriefReadyApp() {
               onClear={handleClear}
               phase={phase}
               processingStep={processingStep}
+              analyzing={analyzingRequest}
               validationError={validationError}
               apiError={apiError}
               hasPreviousReview={items.length > 0}
               onReturnToReview={() => setPhase("review")}
               onUploadTxt={handleUploadTxt}
+              onSampleTxt={handleSampleTxt}
               txtNotice={txtNotice}
+              txtError={txtError}
             />
           ) : (
-          <>
-            <SplitReview
-              originalText={originalText}
-              replyTexts={replyTexts}
-              items={items}
-              vagueTerms={vagueTerms}
-              checklist={checklist}
-              questions={prioritisedQuestions}
-              rightTab={rightTab}
-              onRightTabChange={setRightTab}
-              onEditRequest={() => setPhase("input")}
-              onUpdateItemValue={handleUpdateItemValue}
-              onAddItem={handleAddItem}
-              onToggleChecklist={handleToggleChecklist}
-              onUpdateChecklistLabel={handleUpdateChecklistLabel}
-              onAddChecklist={handleAddChecklist}
-              onRemoveChecklist={handleRemoveChecklist}
-            />
-            <OutOfScopeList items={outOfScope} />
-            <ReplyDiffPanel
-              replyText={replyDraft}
-              onReplyTextChange={setReplyDraft}
-              onAnalyzeReply={handleAnalyzeReply}
-              replyError={replyError}
-              analyzing={analyzingReply}
-              confirmedJob={activeJob?.status === "confirmed"}
-              diff={replyDiff}
-              onConflictChoice={handleConflictChoice}
-            />
-            <div className="reply-sample-row">
-              <button
-                type="button"
-                className="sample-chip"
-                onClick={() => setReplyDraft(T10_REPLY)}
-              >
-                Try T10 reply
-              </button>
-            </div>
-            <SignOffPrint
-              title={activeJob?.title ?? "Project brief"}
-              status={activeJob?.status ?? "draft"}
-              originalText={originalText}
-              replyTexts={replyTexts}
-              items={items}
-              checklist={checklist}
-              outOfScope={outOfScope}
-            />
-          </>
+            <>
+              <SplitReview
+                originalText={originalText}
+                replyTexts={replyTexts}
+                items={items}
+                vagueTerms={vagueTerms}
+                checklist={checklist}
+                outOfScope={outOfScope}
+                questions={prioritisedQuestions}
+                rightTab={rightTab}
+                onRightTabChange={setRightTab}
+                onEditRequest={() => setPhase("input")}
+                onUpdateItemValue={handleUpdateItemValue}
+                onAddItem={handleAddItem}
+                onToggleChecklist={handleToggleChecklist}
+                onUpdateChecklistLabel={handleUpdateChecklistLabel}
+                onAddChecklist={handleAddChecklist}
+                onRemoveChecklist={handleRemoveChecklist}
+                replyText={replyDraft}
+                onReplyTextChange={handleReplyDraftChange}
+                onAnalyzeReply={handleAnalyzeReply}
+                replyError={replyError}
+                replyNotice={replyNotice}
+                analyzingReply={analyzingReply}
+                confirmedJob={activeJob?.status === "confirmed"}
+                replyDiff={replyDiff}
+                onConflictChoice={handleConflictChoice}
+              />
+              <SignOffPrint
+                title={activeJob?.title ?? "Project brief"}
+                status={activeJob?.status ?? "draft"}
+                originalText={originalText}
+                replyTexts={replyTexts}
+                items={items}
+                checklist={checklist}
+                outOfScope={outOfScope}
+              />
+            </>
           )}
         </main>
-      </div>
 
-      {phase === "review" && (
-        <div className="sticky-action-bar">
-          <div className="sticky-action-inner">
-            <div className="sticky-status" role="status" aria-live="polite">
-              {copiedTarget ? (
-                <span className="toast-copied">
-                  <svg
-                    className="badge-icon"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-                  </svg>
-                  <span>Copied to clipboard</span>
-                </span>
-              ) : (
-                <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
-                  <span className="live-dot" aria-hidden="true" />
-                  <span>
-                    {savedAt ? "Job saved locally" : "Browser-only jobs"}
+        {phase === "review" && (
+          <div className="sticky-action-bar">
+            <div className="sticky-action-inner">
+              <div className="sticky-status" role="status" aria-live="polite">
+                {copiedTarget ? (
+                  <span className="toast-copied">
+                    <svg
+                      className="badge-icon"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                    </svg>
+                    <span>Copied to clipboard</span>
                   </span>
-                </span>
-              )}
-            </div>
+                ) : (
+                  <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
+                    <span className="live-dot" aria-hidden="true" />
+                    <span>
+                      {savedAt ? "Job saved locally" : "Browser-only jobs"}
+                    </span>
+                  </span>
+                )}
+              </div>
 
-            <div className="sticky-buttons">
-              <button
-                type="button"
-                className="btn-outline-md"
-                onClick={handleDownloadMarkdown}
-              >
-                {UI_COPY.downloadMarkdown}
-              </button>
-              <button
-                type="button"
-                className="btn-outline-md"
-                onClick={() => window.print()}
-              >
-                {UI_COPY.printSignOff}
-              </button>
-              <button
-                type="button"
-                className="btn-outline-md"
-                onClick={() => handleCopy("brief")}
-              >
-                <span>{copiedTarget === "brief" ? "Copied" : "Copy Brief"}</span>
-              </button>
-              <button
-                type="button"
-                className="btn-solid-md"
-                onClick={() => handleCopy("questions")}
-              >
-                <span className="label-desktop">
-                  {copiedTarget === "questions"
-                    ? "Copied"
-                    : "Copy for WhatsApp / Email"}
-                </span>
-                <span className="label-mobile">
-                  {copiedTarget === "questions"
-                    ? "Copied"
-                    : "Copy for WhatsApp"}
-                </span>
-              </button>
+              <div className="sticky-buttons">
+                <button
+                  type="button"
+                  className="btn-outline-md"
+                  onClick={handleDownloadMarkdown}
+                >
+                  {UI_COPY.downloadMarkdown}
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline-md"
+                  onClick={() => window.print()}
+                >
+                  {UI_COPY.printSignOff}
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline-md"
+                  onClick={() => handleCopy("brief")}
+                >
+                  <span>
+                    {copiedTarget === "brief" ? "Copied" : "Copy Brief"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-solid-md"
+                  onClick={() => handleCopy("questions")}
+                >
+                  <span className="label-desktop">
+                    {copiedTarget === "questions"
+                      ? "Copied"
+                      : "Copy for WhatsApp / Email"}
+                  </span>
+                  <span className="label-mobile">
+                    {copiedTarget === "questions"
+                      ? "Copied"
+                      : "Copy for WhatsApp"}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <footer className="app-footer">
-        <div className="footer-legend" aria-label="Status legend">
-          <StatusBadge status="confirmed" />
-          <StatusBadge status="unclear" />
-          <StatusBadge status="missing" />
-          <StatusBadge status="unverified" />
-          <EditedTag />
-        </div>
-        <p className="footer-note">
-          Quotes prove verbatim words — review meaning alongside each quote ·
-          Browser-only jobs · No sign-in required
-        </p>
-      </footer>
+        <footer className="app-footer">
+          <div className="footer-legend" aria-label="Status legend">
+            <StatusBadge status="confirmed" />
+            <StatusBadge status="unclear" />
+            <StatusBadge status="missing" />
+            <StatusBadge status="unverified" />
+            <EditedTag />
+          </div>
+          <p className="footer-note">
+            Quotes prove verbatim words — review meaning alongside each quote ·
+            Browser-only jobs · No sign-in required
+          </p>
+        </footer>
+      </div>
     </div>
   );
 }
