@@ -69,7 +69,7 @@ export function QuestionsPanel({
           </svg>
           <div>
             <p className="copy-card-title">
-              COPY-READY MESSAGE FOR WHATSAPP / EMAIL
+              Copy-Ready Message for WhatsApp / Email
             </p>
             <p className="copy-card-sub">
               Plain text · Formatted for instant copy-paste

@@ -223,6 +223,9 @@ export function BriefReadyApp() {
   const [hydrated, setHydrated] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [openActionMenu, setOpenActionMenu] = useState<"export" | "copy" | null>(
+    null
+  );
 
   useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -239,6 +242,38 @@ export function BriefReadyApp() {
   const extractTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const savedFlashTimerRef = useRef<number | null>(null);
+  const actionMenusRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (phase !== "review") {
+      setOpenActionMenu(null);
+    }
+  }, [phase]);
+
+  useEffect(() => {
+    if (!openActionMenu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (
+        actionMenusRef.current &&
+        target &&
+        !actionMenusRef.current.contains(target)
+      ) {
+        setOpenActionMenu(null);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenActionMenu(null);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openActionMenu]);
   const analyzeAbortRef = useRef<AbortController | null>(null);
   const replyAbortRef = useRef<AbortController | null>(null);
   const analyzeInFlightRef = useRef(false);
@@ -963,19 +998,235 @@ export function BriefReadyApp() {
             </nav>
 
             <div className="nav-actions">
-              {phase === "review" && (
-                <button
-                  type="button"
-                  className="nav-btn"
-                  onClick={handleCreateJob}
-                >
-                  + New
-                </button>
-              )}
               <ThemeToggle />
             </div>
           </div>
         </header>
+
+        {phase === "review" && (
+          <div className="sticky-action-bar">
+            <div className="sticky-action-inner">
+              <div className="sticky-status" role="status" aria-live="polite">
+                {copiedTarget ? (
+                  <span className="toast-copied">
+                    <svg
+                      className="badge-icon"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                    </svg>
+                    <span>Copied to clipboard</span>
+                  </span>
+                ) : (
+                  <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
+                    <span className="live-dot" aria-hidden="true" />
+                    <span>
+                      {savedAt ? "Job saved locally" : "Browser-only jobs"}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="sticky-buttons" ref={actionMenusRef}>
+                <div className="action-dropdown">
+                  <button
+                    type="button"
+                    className="btn-outline-md action-dropdown-trigger"
+                    aria-haspopup="menu"
+                    aria-expanded={openActionMenu === "export"}
+                    onClick={() =>
+                      setOpenActionMenu((prev) =>
+                        prev === "export" ? null : "export"
+                      )
+                    }
+                  >
+                    <svg
+                      className="btn-icon"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M8 2.5v7.5M5 7.5l3 3 3-3" />
+                      <path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" />
+                    </svg>
+                    <span>Export</span>
+                    <svg
+                      className={`action-chevron${
+                        openActionMenu === "export" ? " open" : ""
+                      }`}
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m4.5 6 3.5 4 3.5-4" />
+                    </svg>
+                  </button>
+
+                  {openActionMenu === "export" && (
+                    <div
+                      className="action-menu"
+                      role="menu"
+                      aria-label="Export options"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="action-menu-item"
+                        onClick={() => {
+                          setOpenActionMenu(null);
+                          handleDownloadMarkdown();
+                        }}
+                      >
+                        <span className="action-menu-main">
+                          <span className="action-menu-title">
+                            {UI_COPY.downloadMarkdown}
+                          </span>
+                          <span className="action-menu-desc">
+                            Brief, verbatim quotes &amp; checklist
+                          </span>
+                        </span>
+                        <span className="action-menu-tag">.md</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="action-menu-item"
+                        onClick={() => {
+                          setOpenActionMenu(null);
+                          window.print();
+                        }}
+                      >
+                        <span className="action-menu-main">
+                          <span className="action-menu-title">
+                            {UI_COPY.printSignOff}
+                          </span>
+                          <span className="action-menu-desc">
+                            Client sign-off sheet (white paper)
+                          </span>
+                        </span>
+                        <span className="action-menu-tag">PDF</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="action-dropdown">
+                  <button
+                    type="button"
+                    className="btn-solid-md action-dropdown-trigger"
+                    aria-haspopup="menu"
+                    aria-expanded={openActionMenu === "copy"}
+                    onClick={() =>
+                      setOpenActionMenu((prev) =>
+                        prev === "copy" ? null : "copy"
+                      )
+                    }
+                  >
+                    <svg
+                      className={`btn-icon${copiedTarget ? " copied-check" : ""}`}
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {copiedTarget ? (
+                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                      ) : (
+                        <>
+                          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                          <path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8a1.3 1.3 0 0 0-1.3 1.3v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7" />
+                        </>
+                      )}
+                    </svg>
+                    <span>{copiedTarget ? "Copied" : "Copy"}</span>
+                    <svg
+                      className={`action-chevron${
+                        openActionMenu === "copy" ? " open" : ""
+                      }`}
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m4.5 6 3.5 4 3.5-4" />
+                    </svg>
+                  </button>
+
+                  {openActionMenu === "copy" && (
+                    <div
+                      className="action-menu"
+                      role="menu"
+                      aria-label="Copy options"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="action-menu-item"
+                        onClick={() => {
+                          setOpenActionMenu(null);
+                          handleCopy("questions");
+                        }}
+                      >
+                        <span className="action-menu-main">
+                          <span className="action-menu-title">
+                            Copy for WhatsApp / Email
+                          </span>
+                          <span className="action-menu-desc">
+                            Plain numbered follow-up questions
+                          </span>
+                        </span>
+                        {copiedTarget === "questions" && (
+                          <span className="action-menu-tag">✓</span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="action-menu-item"
+                        onClick={() => {
+                          setOpenActionMenu(null);
+                          handleCopy("brief");
+                        }}
+                      >
+                        <span className="action-menu-main">
+                          <span className="action-menu-title">Copy Brief</span>
+                          <span className="action-menu-desc">
+                            Verified scope, quotes &amp; deliverables
+                          </span>
+                        </span>
+                        {copiedTarget === "brief" && (
+                          <span className="action-menu-tag">✓</span>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main
           id="main-content"
@@ -1042,81 +1293,6 @@ export function BriefReadyApp() {
             </>
           )}
         </main>
-
-        {phase === "review" && (
-          <div className="sticky-action-bar">
-            <div className="sticky-action-inner">
-              <div className="sticky-status" role="status" aria-live="polite">
-                {copiedTarget ? (
-                  <span className="toast-copied">
-                    <svg
-                      className="badge-icon"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-                    </svg>
-                    <span>Copied to clipboard</span>
-                  </span>
-                ) : (
-                  <span className={`draft-saved${savedFlash ? " updated" : ""}`}>
-                    <span className="live-dot" aria-hidden="true" />
-                    <span>
-                      {savedAt ? "Job saved locally" : "Browser-only jobs"}
-                    </span>
-                  </span>
-                )}
-              </div>
-
-              <div className="sticky-buttons">
-                <button
-                  type="button"
-                  className="btn-outline-md"
-                  onClick={handleDownloadMarkdown}
-                >
-                  {UI_COPY.downloadMarkdown}
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline-md"
-                  onClick={() => window.print()}
-                >
-                  {UI_COPY.printSignOff}
-                </button>
-                <button
-                  type="button"
-                  className="btn-outline-md"
-                  onClick={() => handleCopy("brief")}
-                >
-                  <span>
-                    {copiedTarget === "brief" ? "Copied" : "Copy Brief"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-solid-md"
-                  onClick={() => handleCopy("questions")}
-                >
-                  <span className="label-desktop">
-                    {copiedTarget === "questions"
-                      ? "Copied"
-                      : "Copy for WhatsApp / Email"}
-                  </span>
-                  <span className="label-mobile">
-                    {copiedTarget === "questions"
-                      ? "Copied"
-                      : "Copy for WhatsApp"}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         <footer className="app-footer">
           <div className="footer-legend" aria-label="Status legend">
